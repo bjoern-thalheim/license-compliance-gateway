@@ -16,7 +16,7 @@ from lcg.config import load_decisions, load_policy
 from lcg.evaluate import evaluate
 from lcg.models import ComplianceReport, Finding, FindingCode, Policy, ResolvedComponent, Severity
 from lcg.resolve import resolve
-from lcg.sbom import components_of, load_sbom, parse_document
+from lcg.sbom import INCLUDED_COMPONENT_TYPES, components_of, load_sbom, parse_document
 from lcg.version import __version__
 
 _ENV = Environment(
@@ -207,6 +207,10 @@ def _enrich(document: dict[str, Any], resolved: list[ResolvedComponent]) -> dict
     by_key = {item.component.key: item for item in resolved}
     enriched: dict[str, Any] = json.loads(json.dumps(document))
     for entry in _iter_components(enriched.get("components", [])):
+        if entry.get("type") not in INCLUDED_COMPONENT_TYPES:
+            # Not part of the evaluation; annotating it with a same-named
+            # library's licenses would be misattribution.
+            continue
         key = entry.get("purl") or f"{entry.get('name', '')}@{entry.get('version', '')}".rstrip("@")
         item = by_key.get(key) or by_key.get(str(entry.get("name", "")))
         if item is None:
