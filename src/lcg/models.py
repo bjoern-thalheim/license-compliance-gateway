@@ -43,6 +43,9 @@ class Component(BaseModel):
     """One third-party library, as read from the SBOM."""
 
     name: str
+    type: str = "library"
+    """CycloneDX component type, e.g. ``library``. Only types in
+    ``lcg.sbom.INCLUDED_COMPONENT_TYPES`` reach the pipeline at all."""
     version: str = ""
     purl: str = ""
     license_expression: str = ""

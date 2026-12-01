@@ -9,6 +9,11 @@ from typing import Any
 
 from lcg.models import Component
 
+# Positive list of CycloneDX component types that enter the pipeline.
+# Everything else (``file``, ``operating-system``, entries without ``type``)
+# is ignored; extend this list to evaluate further types. See ADR 0001.
+INCLUDED_COMPONENT_TYPES: list[str] = ["library"]
+
 
 class SbomError(ValueError):
     """The input is not a CycloneDX JSON document."""
@@ -45,13 +50,15 @@ def _walk(entries: Any, sink: list[Component]) -> None:
     for entry in entries:
         if not isinstance(entry, dict):
             continue
-        sink.append(_to_component(entry))
+        if entry.get("type") in INCLUDED_COMPONENT_TYPES:
+            sink.append(_to_component(entry))
         _walk(entry.get("components", []), sink)
 
 
 def _to_component(entry: dict[str, Any]) -> Component:
     return Component(
         name=str(entry.get("name", "")),
+        type=str(entry.get("type", "")),
         version=str(entry.get("version", "")),
         purl=str(entry.get("purl", "")),
         license_expression=_license_expression(entry),

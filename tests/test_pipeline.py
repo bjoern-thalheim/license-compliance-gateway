@@ -33,6 +33,47 @@ def test_components_are_parsed(example_sbom: dict[str, Any]) -> None:
     assert components[2].license_expression == "MIT AND BSD-3-Clause"
 
 
+def _typed_entry(type_value: str | None, name: str) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "name": name,
+        "version": "1.0.0",
+        "licenses": [{"license": {"id": "MIT"}}],
+    }
+    if type_value is not None:
+        entry["type"] = type_value
+    return entry
+
+
+def test_library_entries_are_kept() -> None:
+    document = {"components": [_typed_entry("library", "a-lib")]}
+    components = components_of(document)
+    assert [c.name for c in components] == ["a-lib"]
+    assert components[0].type == "library"
+
+
+def test_non_library_types_are_filtered() -> None:
+    document = {
+        "components": [
+            _typed_entry("library", "a-lib"),
+            _typed_entry("file", "a-file.jar"),
+            _typed_entry("operating-system", "distroless"),
+            _typed_entry("application", "the-app"),
+            _typed_entry("framework", "a-framework"),
+        ]
+    }
+    assert [c.name for c in components_of(document)] == ["a-lib"]
+
+
+def test_entries_without_type_are_filtered() -> None:
+    document = {
+        "components": [
+            _typed_entry("library", "a-lib"),
+            _typed_entry(None, "typeless"),
+        ]
+    }
+    assert [c.name for c in components_of(document)] == ["a-lib"]
+
+
 def test_choice_without_decision_is_an_error(
     example_sbom: dict[str, Any], example_policy: Policy
 ) -> None:
@@ -123,6 +164,49 @@ def test_missing_license_severity_is_configurable() -> None:
     assert not strict.passed
     assert lenient.passed
     assert FindingCode.LICENSE_MISSING in {f.code for f in lenient.findings}
+
+
+def test_enriched_sbom_does_not_annotate_excluded_types(tmp_path: Path) -> None:
+    # An application entry sharing the library's name must not inherit the
+    # library's licenses: it never entered the evaluation. Regression test
+    # for the name fallback in pack._enrich.
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "widgets",
+                "licenses": [{"license": {"id": "MIT"}}],
+            },
+            {"type": "application", "name": "widgets"},
+            {"type": "file", "name": "widgets"},
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\n"
+        "version: '1'\n"
+        "allowed_licenses:\n"
+        "  - id: MIT\n"
+        "require_license_texts: false\n"
+        "require_attributions: false\n",
+        encoding="utf-8",
+    )
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy),
+        tmp_path / "compliance",
+    )
+    enriched = json.loads((result.output_dir / "sbom.enriched.cdx.json").read_text("utf-8"))
+    by_type = {entry["type"]: entry for entry in enriched["components"]}
+    annotated = {p["name"] for p in by_type["library"].get("properties", [])}
+    assert "lcg:effective-licenses" in annotated
+    for excluded in ("application", "file"):
+        assert "properties" not in by_type[excluded] or not any(
+            p["name"].startswith("lcg:") for p in by_type[excluded]["properties"]
+        )
 
 
 def test_build_package_writes_all_artifacts(
