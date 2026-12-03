@@ -74,7 +74,7 @@ def test_entries_without_type_are_filtered() -> None:
     assert [c.name for c in components_of(document)] == ["a-lib"]
 
 
-def test_aliased_token_inside_conjunction_resolves() -> None:
+def test_aliased_token_inside_conjunction_resolves(aliases: dict[str, str]) -> None:
     document = {
         "components": [
             {
@@ -88,7 +88,7 @@ def test_aliased_token_inside_conjunction_resolves() -> None:
             }
         ]
     }
-    [item] = resolve(components_of(document), [])
+    [item] = resolve(components_of(document), [], aliases)
     assert item.normalized_expression == "BSD-2-Clause AND CC0-1.0"
     assert item.effective_licenses == ["BSD-2-Clause", "CC0-1.0"]
     assert not item.needs_decision
@@ -174,6 +174,24 @@ def test_component_allowance_skips_license_checks() -> None:
     assert report.passed
 
 
+def test_decision_with_alias_spelling_is_accepted(aliases: dict[str, str]) -> None:
+    component = Component(name="alias-lib", version="1.0", license_expression="MIT OR apache2")
+    decision = Decision(
+        component="alias-lib@1.0",
+        expression="MIT OR apache2",
+        chosen="apache2",
+        rationale="Wahl dokumentiert.",
+        decided_by="test",
+    )
+    policy = Policy(
+        allowed_licenses=[LicenseRule(id="MIT"), LicenseRule(id="Apache-2.0")],
+        require_license_texts=False,
+        require_attributions=False,
+    )
+    report = evaluate(resolve([component], [decision], aliases), policy, aliases=aliases)
+    assert report.passed, [f.message for f in report.findings]
+
+
 def test_missing_license_severity_is_configurable() -> None:
     component = Component(name="mystery", version="1.0")
     strict = evaluate(resolve([component], []), Policy(require_license_texts=False))
@@ -235,6 +253,7 @@ def test_build_package_writes_all_artifacts(
     policy_path: Path,
     decisions_path: Path,
     license_texts_path: Path,
+    license_aliases_path: Path,
 ) -> None:
     result = build_package(
         PackInputs(
@@ -242,6 +261,7 @@ def test_build_package_writes_all_artifacts(
             policy=policy_path,
             decisions=decisions_path,
             license_texts=license_texts_path,
+            license_aliases=license_aliases_path,
         ),
         tmp_path / "compliance",
     )
@@ -280,6 +300,7 @@ def test_example_package_reports_missing_attribution(
     policy_path: Path,
     decisions_path: Path,
     license_texts_path: Path,
+    license_aliases_path: Path,
 ) -> None:
     result = build_package(
         PackInputs(
@@ -287,6 +308,7 @@ def test_example_package_reports_missing_attribution(
             policy=policy_path,
             decisions=decisions_path,
             license_texts=license_texts_path,
+            license_aliases=license_aliases_path,
         ),
         tmp_path / "compliance",
     )

@@ -60,7 +60,7 @@ Betriebssystems nutzen lassen: `UV_NATIVE_TLS=true` setzen bzw. die Befehle mit
 Die Beispiel-SBOM enthält bewusst eine Dual-Lizenz-Komponente:
 
 ```bash
-uv run lcg check -s examples/sbom.cdx.json -p examples/policy.yaml
+uv run lcg check -s examples/sbom.cdx.json -p examples/policy.yaml   --license-aliases examples/license-aliases.yaml
 ```
 
 ```
@@ -76,7 +76,7 @@ uv run lcg check -s examples/sbom.cdx.json -p examples/policy.yaml
 Mit dem Entscheidungsverzeichnis (`examples/decisions/requests.yaml` wählt MIT):
 
 ```bash
-uv run lcg check -s examples/sbom.cdx.json -p examples/policy.yaml -d examples/decisions
+uv run lcg check -s examples/sbom.cdx.json -p examples/policy.yaml -d examples/decisions   --license-aliases examples/license-aliases.yaml
 # 4 Komponenten, 0 Fehler, 0 Warnungen   -> Exit 0
 ```
 
@@ -88,6 +88,7 @@ uv run lcg build \
   -p examples/policy.yaml \
   -d examples/decisions \
   --license-texts examples/license-texts \
+  --license-aliases examples/license-aliases.yaml \
   -o dist/compliance
 
 ls -R dist/compliance
@@ -118,7 +119,8 @@ Projektverzeichnis – hier das Tool auf sich selbst angewendet:
 
 ```bash
 syft dir:. -o cyclonedx-json > sbom.cdx.json
-uv run lcg check -s sbom.cdx.json -p examples/policy.yaml -d examples/decisions
+uv run lcg check -s sbom.cdx.json -p examples/policy.yaml -d examples/decisions \
+  --license-aliases examples/license-aliases.yaml
 ```
 
 Erwartungsgemäß meldet das viele Findings: Die Beispiel-Policy ist streng und
@@ -178,6 +180,27 @@ decided_at: 2026-09-23
 
 Ändert sich die Lizenz upstream, meldet das Tool die Entscheidung als veraltet
 (`decision_stale`); eine Wahl außerhalb des Angebots als `decision_invalid_choice`.
+
+## Lizenznamen-Aliase
+
+SBOM-Erzeuger liefern oft Lizenznamen statt SPDX-IDs ("Apache 2.0", Maven-POM-
+Namen, URLs). Eine Alias-Datei bildet solche Schreibweisen auf die kanonische
+SPDX-ID ab — YAML, Schlüssel ist die SPDX-ID, darunter die Liste der
+Schreibweisen:
+
+```yaml
+Apache-2.0:
+  - apache 2.0
+  - the apache software license, version 2.0
+CC0-1.0:
+  - https://creativecommons.org/publicdomain/zero/1.0/
+```
+
+Der Abgleich ist case-insensitiv und ignoriert mehrfache Leerzeichen; er gilt
+pro Token, also auch mitten in `AND`/`OR`-Ausdrücken. Übergabe an `check` und
+`build` über `--license-aliases`. `examples/license-aliases.yaml` ist ein
+gepflegter Default, den du kopieren und ergänzen kannst. Ohne die Option
+findet kein Aliasing statt.
 
 ## HTTP-Service
 

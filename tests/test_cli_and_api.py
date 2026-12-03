@@ -24,11 +24,21 @@ def test_check_fails_without_decisions(sbom_path: Path, policy_path: Path) -> No
 
 
 def test_check_passes_with_decisions(
-    sbom_path: Path, policy_path: Path, decisions_path: Path
+    sbom_path: Path, policy_path: Path, decisions_path: Path, license_aliases_path: Path
 ) -> None:
     result = runner.invoke(
         cli_app,
-        ["check", "-s", str(sbom_path), "-p", str(policy_path), "-d", str(decisions_path)],
+        [
+            "check",
+            "-s",
+            str(sbom_path),
+            "-p",
+            str(policy_path),
+            "-d",
+            str(decisions_path),
+            "--license-aliases",
+            str(license_aliases_path),
+        ],
     )
     assert result.exit_code == 0
 
@@ -39,6 +49,7 @@ def test_build_writes_package(
     policy_path: Path,
     decisions_path: Path,
     license_texts_path: Path,
+    license_aliases_path: Path,
 ) -> None:
     output = tmp_path / "out"
     result = runner.invoke(
@@ -53,6 +64,8 @@ def test_build_writes_package(
             str(decisions_path),
             "--license-texts",
             str(license_texts_path),
+            "--license-aliases",
+            str(license_aliases_path),
             "-o",
             str(output),
         ],
@@ -92,6 +105,7 @@ def test_api_package_returns_zip(example_sbom: dict[str, Any], example_policy: P
                     "decided_by": "test",
                 }
             ],
+            "license_aliases": {"Apache-2.0": ["apache 2.0"]},
         },
     )
     assert response.status_code == 200

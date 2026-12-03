@@ -20,10 +20,11 @@ def evaluate(
     resolved: list[ResolvedComponent],
     policy: Policy,
     sbom_sha256: str = "",
+    aliases: dict[str, str] | None = None,
 ) -> ComplianceReport:
     findings: list[Finding] = []
     for item in resolved:
-        findings.extend(_check_component(item, policy))
+        findings.extend(_check_component(item, policy, aliases))
     return ComplianceReport(
         policy_name=policy.name,
         policy_version=policy.version,
@@ -35,7 +36,9 @@ def evaluate(
     )
 
 
-def _check_component(item: ResolvedComponent, policy: Policy) -> list[Finding]:
+def _check_component(
+    item: ResolvedComponent, policy: Policy, aliases: dict[str, str] | None = None
+) -> list[Finding]:
     component = item.component
     key = component.key
 
@@ -56,7 +59,7 @@ def _check_component(item: ResolvedComponent, policy: Policy) -> list[Finding]:
         return []
 
     findings = _check_expression(item, policy)
-    findings.extend(_check_decision(item))
+    findings.extend(_check_decision(item, aliases))
     findings.extend(_check_effective_licenses(item, policy))
     return findings
 
@@ -89,7 +92,9 @@ def _check_expression(item: ResolvedComponent, policy: Policy) -> list[Finding]:
     return []
 
 
-def _check_decision(item: ResolvedComponent) -> list[Finding]:
+def _check_decision(
+    item: ResolvedComponent, aliases: dict[str, str] | None = None
+) -> list[Finding]:
     component = item.component
     if item.needs_decision:
         return [
@@ -110,7 +115,7 @@ def _check_decision(item: ResolvedComponent) -> list[Finding]:
         return []
 
     findings: list[Finding] = []
-    if decision.expression and _differs(decision.expression, item.normalized_expression):
+    if decision.expression and _differs(decision.expression, item.normalized_expression, aliases):
         findings.append(
             Finding(
                 code=FindingCode.DECISION_STALE,
@@ -124,7 +129,7 @@ def _check_decision(item: ResolvedComponent) -> list[Finding]:
                 hint="Review the decision and update it.",
             )
         )
-    if not _is_offered(decision.chosen, item.normalized_expression):
+    if not _is_offered(decision.chosen, item.normalized_expression, aliases):
         findings.append(
             Finding(
                 code=FindingCode.DECISION_INVALID_CHOICE,
@@ -167,16 +172,16 @@ def _check_effective_licenses(item: ResolvedComponent, policy: Policy) -> list[F
     return findings
 
 
-def _differs(recorded: str, current: str) -> bool:
+def _differs(recorded: str, current: str, aliases: dict[str, str] | None = None) -> bool:
     try:
-        return licenses.normalize(recorded) != current
+        return licenses.normalize(recorded, aliases) != current
     except licenses.LicenseExpressionError:
         return True
 
 
-def _is_offered(chosen: str, expression: str) -> bool:
+def _is_offered(chosen: str, expression: str, aliases: dict[str, str] | None = None) -> bool:
     try:
         offered = {i.lower() for i in licenses.license_ids(expression)}
-        return all(i.lower() in offered for i in licenses.license_ids(chosen))
+        return all(i.lower() in offered for i in licenses.license_ids(chosen, aliases))
     except licenses.LicenseExpressionError:
         return False

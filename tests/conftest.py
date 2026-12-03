@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 import yaml
 
+from lcg.license_name_aliases import load_aliases
 from lcg.models import Policy
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
@@ -41,3 +42,13 @@ def decisions_path() -> Path:
 @pytest.fixture
 def license_texts_path() -> Path:
     return EXAMPLES / "license-texts"
+
+
+@pytest.fixture
+def license_aliases_path() -> Path:
+    return EXAMPLES / "license-aliases.yaml"
+
+
+@pytest.fixture
+def aliases() -> dict[str, str]:
+    return load_aliases(EXAMPLES / "license-aliases.yaml")

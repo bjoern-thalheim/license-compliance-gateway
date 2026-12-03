@@ -40,6 +40,7 @@ jobs:
             -p examples/policy.yaml \
             -d examples/decisions \
             --license-texts examples/license-texts \
+            --license-aliases examples/license-aliases.yaml \
             -o dist/compliance \
             --no-fail-on-error
       - uses: actions/upload-artifact@v4

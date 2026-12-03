@@ -1,0 +1,46 @@
+# Lizenznamen-Aliase: kanonische SPDX-ID -> bekannte Schreibweisen.
+# SBOM-Erzeuger (z. B. Syft) liefern oft Namen oder URLs statt SPDX-IDs.
+# Die Schreibweisen werden case-insensitiv abgeglichen; mehrfache
+# Leerzeichen spielen keine Rolle.
+#
+# Verwendung: lcg check|build ... --license-aliases examples/license-aliases.yaml
+
+Apache-2.0:
+  - apache 2.0
+  - apache2
+  - apache-2
+  - apache license 2.0
+  # Üblicher Lizenzname in Maven-POMs, z. B. bei SparseBitSet.
+  - the apache software license, version 2.0
+
+BSD-3-Clause:
+  - bsd
+  - bsd-3
+  - new bsd license
+
+GPL-2.0-or-later:
+  - gpl-2.0+
+
+GPL-3.0-only:
+  - gplv3
+
+LGPL-3.0-only:
+  - lgplv3
+
+MIT:
+  - mit license
+  - the mit license
+
+MPL-2.0:
+  - mpl2
+
+CC0-1.0:
+  - public domain
+  # Deed-URLs, wie sie Maven-POMs und Syft liefern.
+  - http://creativecommons.org/publicdomain/zero/1.0/
+  - http://creativecommons.org/publicdomain/zero/1.0
+  - https://creativecommons.org/publicdomain/zero/1.0/
+  - https://creativecommons.org/publicdomain/zero/1.0
+
+GPL-3.0-or-later:
+  - gpl-3.0+

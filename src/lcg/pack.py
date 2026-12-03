@@ -14,6 +14,7 @@ from jinja2 import Environment, PackageLoader, select_autoescape
 from lcg import collect
 from lcg.config import load_decisions, load_policy
 from lcg.evaluate import evaluate
+from lcg.license_name_aliases import load_aliases
 from lcg.models import ComplianceReport, Finding, FindingCode, Policy, ResolvedComponent, Severity
 from lcg.resolve import resolve
 from lcg.sbom import INCLUDED_COMPONENT_TYPES, components_of, load_sbom, parse_document
@@ -36,6 +37,7 @@ class PackInputs:
     decisions: Path | None = None
     license_texts: Path | None = None
     notices: Path | None = None
+    license_aliases: Path | None = None
 
 
 @dataclass(slots=True)
@@ -62,6 +64,7 @@ def build_package(inputs: PackInputs, output_dir: Path) -> PackResult:
         decisions_source=decisions,
         license_texts=inputs.license_texts,
         notices=inputs.notices,
+        license_aliases=load_aliases(inputs.license_aliases) if inputs.license_aliases else {},
         output_dir=output_dir,
     )
 
@@ -71,6 +74,7 @@ def build_package_from_data(
     policy: Policy,
     decisions_source: list[Any],
     output_dir: Path,
+    license_aliases: dict[str, str] | None = None,
 ) -> PackResult:
     """Same pipeline for in-memory input (used by the HTTP service)."""
     document = parse_document(sbom_document)
@@ -83,6 +87,7 @@ def build_package_from_data(
         decisions_source=decisions_source,
         license_texts=None,
         notices=None,
+        license_aliases=license_aliases or {},
         output_dir=output_dir,
     )
 
@@ -95,11 +100,12 @@ def _build(
     decisions_source: list[Any],
     license_texts: Path | None,
     notices: Path | None,
+    license_aliases: dict[str, str],
     output_dir: Path,
 ) -> PackResult:
     components = components_of(document)
-    resolved = resolve(components, list(decisions_source))
-    report = evaluate(resolved, policy, sbom_sha256=sbom_sha256)
+    resolved = resolve(components, list(decisions_source), license_aliases)
+    report = evaluate(resolved, policy, sbom_sha256=sbom_sha256, aliases=license_aliases)
 
     texts = _gather_license_texts(resolved, policy, license_texts, report)
     attributions = _gather_attributions(resolved, policy, notices, report)

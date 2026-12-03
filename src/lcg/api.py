@@ -17,6 +17,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+from lcg.license_name_aliases import AliasConfigError, invert_aliases
 from lcg.models import ComplianceReport, Decision, Policy
 from lcg.pack import PackResult, build_package_from_data
 from lcg.sbom import SbomError
@@ -29,6 +30,10 @@ class PackageRequest(BaseModel):
     sbom: dict[str, Any] = Field(description="CycloneDX-Dokument als JSON.")
     policy: Policy
     decisions: list[Decision] = Field(default_factory=list)
+    license_aliases: dict[str, list[str]] = Field(
+        default_factory=dict,
+        description="Kanonische SPDX-ID -> Liste bekannter Schreibweisen.",
+    )
 
 
 class CheckResponse(BaseModel):
@@ -79,8 +84,9 @@ def _build(request: PackageRequest, output_dir: Path | None = None) -> PackResul
             policy=request.policy,
             decisions_source=list(request.decisions),
             output_dir=output_dir,
+            license_aliases=invert_aliases(request.license_aliases),
         )
-    except SbomError as exc:
+    except (SbomError, AliasConfigError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 

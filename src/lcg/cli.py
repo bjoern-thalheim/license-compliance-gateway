@@ -14,6 +14,7 @@ import typer
 
 from lcg.config import ConfigError, load_decisions, load_policy
 from lcg.evaluate import evaluate
+from lcg.license_name_aliases import AliasConfigError, load_aliases
 from lcg.models import ComplianceReport, Severity
 from lcg.pack import PackInputs, build_package
 from lcg.resolve import resolve
@@ -36,6 +37,14 @@ app = typer.Typer(
 
 SbomOption = Annotated[Path, typer.Option("--sbom", "-s", help="CycloneDX-SBOM (JSON).")]
 PolicyOption = Annotated[Path, typer.Option("--policy", "-p", help="Policy-Datei (YAML).")]
+LicenseAliasesOption = Annotated[
+    Path | None,
+    typer.Option(
+        "--license-aliases",
+        help="YAML-Datei mit Lizenznamen-Aliasen (kanonische SPDX-ID -> Schreibweisen).",
+    ),
+]
+
 DecisionsOption = Annotated[
     Path | None,
     typer.Option("--decisions", "-d", help="Entscheidungsdatei oder -verzeichnis."),
@@ -52,6 +61,7 @@ def check(
     sbom: SbomOption,
     policy: PolicyOption,
     decisions: DecisionsOption = None,
+    license_aliases: LicenseAliasesOption = None,
     strict: StrictOption = False,
 ) -> None:
     """Prüft die SBOM gegen die Policy. Exit-Code 1 bei Verstößen.
@@ -59,7 +69,7 @@ def check(
     Komponenten mit Mehrfachlizenz (z. B. "MIT OR Apache-2.0") gelten erst als
     konform, wenn --decisions eine dokumentierte Entscheidung dazu enthält.
     """
-    report = _run_check(sbom, policy, decisions)
+    report = _run_check(sbom, policy, decisions, license_aliases)
     _print_findings(report)
     raise typer.Exit(_exit_code(report, strict))
 
@@ -80,6 +90,7 @@ def build(
     license_texts: Annotated[
         Path | None, typer.Option("--license-texts", help="Verzeichnis mit Lizenztexten.")
     ] = None,
+    license_aliases: LicenseAliasesOption = None,
     notices: Annotated[
         Path | None, typer.Option("--notices", help="Verzeichnis mit Attributionen.")
     ] = None,
@@ -104,10 +115,11 @@ def build(
         decisions=decisions,
         license_texts=license_texts,
         notices=notices,
+        license_aliases=license_aliases,
     )
     try:
         result = build_package(inputs, output)
-    except (SbomError, ConfigError) as exc:
+    except (SbomError, ConfigError, AliasConfigError) as exc:
         typer.secho(str(exc), fg=typer.colors.RED, err=True)
         raise typer.Exit(2) from exc
 
@@ -134,16 +146,22 @@ def version() -> None:
     typer.echo(__version__)
 
 
-def _run_check(sbom: Path, policy: Path, decisions: Path | None) -> ComplianceReport:
+def _run_check(
+    sbom: Path,
+    policy: Path,
+    decisions: Path | None,
+    license_aliases: Path | None = None,
+) -> ComplianceReport:
     try:
         document, digest = load_sbom(sbom)
         loaded_policy = load_policy(policy)
         loaded_decisions = load_decisions(decisions)
-    except (SbomError, ConfigError) as exc:
+        aliases = load_aliases(license_aliases) if license_aliases else {}
+    except (SbomError, ConfigError, AliasConfigError) as exc:
         typer.secho(str(exc), fg=typer.colors.RED, err=True)
         raise typer.Exit(2) from exc
-    resolved = resolve(components_of(document), loaded_decisions)
-    return evaluate(resolved, loaded_policy, sbom_sha256=digest)
+    resolved = resolve(components_of(document), loaded_decisions, aliases)
+    return evaluate(resolved, loaded_policy, sbom_sha256=digest, aliases=aliases)
 
 
 def _print_findings(report: ComplianceReport) -> None:

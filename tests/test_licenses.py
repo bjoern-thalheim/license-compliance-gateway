@@ -30,8 +30,27 @@ from lcg import licenses
         ("GPL-2.0-OR-LATER AND MIT", "GPL-2.0-or-later AND MIT"),
     ],
 )
-def test_normalize(raw: str, expected: str) -> None:
-    assert licenses.normalize(raw) == expected
+def test_normalize(raw: str, expected: str, aliases: dict[str, str]) -> None:
+    assert licenses.normalize(raw, aliases) == expected
+
+
+def test_valid_spdx_ids_are_not_corrupted_by_alias_prefixes(aliases: dict[str, str]) -> None:
+    # apache-2 must not match inside the valid id Apache-2.0.
+    assert licenses.normalize("MIT OR Apache-2.0", aliases) == "MIT OR Apache-2.0"
+
+
+def test_alias_spelling_with_extra_spaces_matches(aliases: dict[str, str]) -> None:
+    spelling = "the  apache   software license, version 2.0"
+    assert licenses.normalize(spelling, aliases) == "Apache-2.0"
+
+
+def test_alias_containing_parentheses_matches() -> None:
+    aliases = {"eclipse public license (epl)": "EPL-1.0"}
+    assert licenses.normalize("MIT AND Eclipse Public License (EPL)", aliases) == "MIT AND EPL-1.0"
+
+
+def test_normalize_without_aliases_leaves_spellings_untouched() -> None:
+    assert licenses.normalize("apache2") == "apache2"
 
 
 def test_is_choice() -> None:
