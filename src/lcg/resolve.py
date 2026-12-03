@@ -10,16 +10,24 @@ from lcg import licenses
 from lcg.models import Component, Decision, ResolvedComponent
 
 
-def resolve(components: list[Component], decisions: list[Decision]) -> list[ResolvedComponent]:
-    return [resolve_one(component, decisions) for component in components]
+def resolve(
+    components: list[Component],
+    decisions: list[Decision],
+    aliases: dict[str, str] | None = None,
+) -> list[ResolvedComponent]:
+    return [resolve_one(component, decisions, aliases) for component in components]
 
 
-def resolve_one(component: Component, decisions: list[Decision]) -> ResolvedComponent:
+def resolve_one(
+    component: Component,
+    decisions: list[Decision],
+    aliases: dict[str, str] | None = None,
+) -> ResolvedComponent:
     if not component.license_expression.strip():
         return ResolvedComponent(component=component)
 
     try:
-        normalized = licenses.normalize(component.license_expression)
+        normalized = licenses.normalize(component.license_expression, aliases)
     except licenses.LicenseExpressionError:
         return ResolvedComponent(component=component, normalized_expression="")
 
@@ -40,7 +48,7 @@ def resolve_one(component: Component, decisions: list[Decision]) -> ResolvedComp
     return ResolvedComponent(
         component=component,
         normalized_expression=normalized,
-        effective_licenses=licenses.license_ids(decision.chosen),
+        effective_licenses=licenses.license_ids(decision.chosen, aliases),
         decision=decision,
     )
 

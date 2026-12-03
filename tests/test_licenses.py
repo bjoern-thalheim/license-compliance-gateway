@@ -30,8 +30,12 @@ from lcg import licenses
         ("GPL-2.0-OR-LATER AND MIT", "GPL-2.0-or-later AND MIT"),
     ],
 )
-def test_normalize(raw: str, expected: str) -> None:
-    assert licenses.normalize(raw) == expected
+def test_normalize(raw: str, expected: str, aliases: dict[str, str]) -> None:
+    assert licenses.normalize(raw, aliases) == expected
+
+
+def test_normalize_without_aliases_leaves_spellings_untouched() -> None:
+    assert licenses.normalize("apache2") == "apache2"
 
 
 def test_is_choice() -> None:

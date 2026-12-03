@@ -74,7 +74,7 @@ def test_entries_without_type_are_filtered() -> None:
     assert [c.name for c in components_of(document)] == ["a-lib"]
 
 
-def test_aliased_token_inside_conjunction_resolves() -> None:
+def test_aliased_token_inside_conjunction_resolves(aliases: dict[str, str]) -> None:
     document = {
         "components": [
             {
@@ -88,7 +88,7 @@ def test_aliased_token_inside_conjunction_resolves() -> None:
             }
         ]
     }
-    [item] = resolve(components_of(document), [])
+    [item] = resolve(components_of(document), [], aliases)
     assert item.normalized_expression == "BSD-2-Clause AND CC0-1.0"
     assert item.effective_licenses == ["BSD-2-Clause", "CC0-1.0"]
     assert not item.needs_decision
@@ -235,6 +235,7 @@ def test_build_package_writes_all_artifacts(
     policy_path: Path,
     decisions_path: Path,
     license_texts_path: Path,
+    license_aliases_path: Path,
 ) -> None:
     result = build_package(
         PackInputs(
@@ -242,6 +243,7 @@ def test_build_package_writes_all_artifacts(
             policy=policy_path,
             decisions=decisions_path,
             license_texts=license_texts_path,
+            license_aliases=license_aliases_path,
         ),
         tmp_path / "compliance",
     )
@@ -280,6 +282,7 @@ def test_example_package_reports_missing_attribution(
     policy_path: Path,
     decisions_path: Path,
     license_texts_path: Path,
+    license_aliases_path: Path,
 ) -> None:
     result = build_package(
         PackInputs(
@@ -287,6 +290,7 @@ def test_example_package_reports_missing_attribution(
             policy=policy_path,
             decisions=decisions_path,
             license_texts=license_texts_path,
+            license_aliases=license_aliases_path,
         ),
         tmp_path / "compliance",
     )
