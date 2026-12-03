@@ -30,6 +30,16 @@ def test_load_examples_file() -> None:
     assert aliases["http://creativecommons.org/publicdomain/zero/1.0/"] == "CC0-1.0"
 
 
+def test_invert_rejects_blank_aliases() -> None:
+    with pytest.raises(AliasConfigError, match="blank"):
+        invert_aliases({"MIT": ["  "]})
+
+
+def test_invert_catches_conflicts_differing_only_in_spacing() -> None:
+    with pytest.raises(AliasConfigError, match="both"):
+        invert_aliases({"MIT": ["apache 2.0"], "ISC": ["apache  2.0"]})
+
+
 def test_load_rejects_non_mapping(tmp_path: Path) -> None:
     path = tmp_path / "aliases.yaml"
     path.write_text("- just\n- a\n- list\n", encoding="utf-8")

@@ -34,7 +34,11 @@ def invert_aliases(mapping: dict[str, list[str]]) -> dict[str, str]:
         if not isinstance(spellings, list) or not all(isinstance(s, str) for s in spellings):
             raise AliasConfigError(f"aliases for {canonical!r} must be a list of strings")
         for spelling in spellings:
-            key = spelling.lower()
+            # Whitespace-collapsed like the matching in licenses._apply_aliases,
+            # so conflicts that only differ in spacing are caught here.
+            key = " ".join(spelling.split()).lower()
+            if not key:
+                raise AliasConfigError(f"blank alias for {canonical!r}")
             if key in inverted and inverted[key] != canonical:
                 raise AliasConfigError(
                     f"alias {spelling!r} is mapped to both {inverted[key]!r} and {canonical!r}"
