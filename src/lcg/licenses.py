@@ -33,9 +33,10 @@ ALIASES: dict[str, str] = {
 
 # Splits an expression into license tokens, keeping the separators. SPDX
 # operators are matched case-sensitively, so names like "... and ..." stay whole.
-# Word boundaries instead of whitespace lookaheads: scanning stays linear even
-# for pathological whitespace runs, and operators touching parentheses split too.
-_SEPARATOR = re.compile(r"(\bAND\b|\bOR\b|[()])")
+# Single-character lookarounds instead of whitespace quantifiers: scanning
+# stays linear even for pathological whitespace runs, operators touching
+# parentheses split too, and hyphenated ids like GPL-2.0-OR-LATER stay whole.
+_SEPARATOR = re.compile(r"((?<![\w-])(?:AND|OR)(?![\w-])|[()])")
 
 
 class LicenseExpressionError(ValueError):

@@ -26,6 +26,8 @@ from lcg import licenses
         ("(mit license)", "MIT"),
         ("apache  2.0", "Apache-2.0"),
         ("MIT   OR\tApache-2.0", "MIT OR Apache-2.0"),
+        ("GPL-2.0-OR-LATER", "GPL-2.0-or-later"),
+        ("GPL-2.0-OR-LATER AND MIT", "GPL-2.0-or-later AND MIT"),
     ],
 )
 def test_normalize(raw: str, expected: str) -> None:
