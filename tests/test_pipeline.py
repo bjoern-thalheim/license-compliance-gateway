@@ -74,6 +74,26 @@ def test_entries_without_type_are_filtered() -> None:
     assert [c.name for c in components_of(document)] == ["a-lib"]
 
 
+def test_aliased_token_inside_conjunction_resolves() -> None:
+    document = {
+        "components": [
+            {
+                "type": "library",
+                "name": "HdrHistogram",
+                "version": "2.2.2",
+                "licenses": [
+                    {"license": {"id": "BSD-2-Clause"}},
+                    {"license": {"name": "http://creativecommons.org/publicdomain/zero/1.0/"}},
+                ],
+            }
+        ]
+    }
+    [item] = resolve(components_of(document), [])
+    assert item.normalized_expression == "BSD-2-Clause AND CC0-1.0"
+    assert item.effective_licenses == ["BSD-2-Clause", "CC0-1.0"]
+    assert not item.needs_decision
+
+
 def test_choice_without_decision_is_an_error(
     example_sbom: dict[str, Any], example_policy: Policy
 ) -> None:

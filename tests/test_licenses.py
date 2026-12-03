@@ -13,6 +13,15 @@ from lcg import licenses
         ("apache2", "Apache-2.0"),
         ("mit license", "MIT"),
         ("MIT OR Apache-2.0", "MIT OR Apache-2.0"),
+        ("https://creativecommons.org/publicdomain/zero/1.0", "CC0-1.0"),
+        (
+            "BSD-2-Clause AND http://creativecommons.org/publicdomain/zero/1.0/",
+            "BSD-2-Clause AND CC0-1.0",
+        ),
+        ("(Apache 2.0) AND MIT", "Apache-2.0 AND MIT"),
+        ("MIT OR (apache2)", "MIT OR Apache-2.0"),
+        ("(MIT OR apache2) AND bsd-3", "(MIT OR Apache-2.0) AND BSD-3-Clause"),
+        ("GPL-2.0-only WITH Classpath-exception-2.0", "GPL-2.0-only WITH Classpath-exception-2.0"),
     ],
 )
 def test_normalize(raw: str, expected: str) -> None:

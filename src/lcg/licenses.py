@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from license_expression import AND, OR, ExpressionError, LicenseSymbol, get_spdx_licensing
 
 _LICENSING = get_spdx_licensing()
@@ -23,7 +25,15 @@ ALIASES: dict[str, str] = {
     "the mit license": "MIT",
     "mpl2": "MPL-2.0",
     "public domain": "CC0-1.0",
+    "http://creativecommons.org/publicdomain/zero/1.0/": "CC0-1.0",
+    "http://creativecommons.org/publicdomain/zero/1.0": "CC0-1.0",
+    "https://creativecommons.org/publicdomain/zero/1.0/": "CC0-1.0",
+    "https://creativecommons.org/publicdomain/zero/1.0": "CC0-1.0",
 }
+
+# Splits an expression into license tokens, keeping the separators. SPDX
+# operators are matched case-sensitively, so names like "... and ..." stay whole.
+_SEPARATOR = re.compile(r"(\s+(?:AND|OR)\s+|[()])")
 
 
 class LicenseExpressionError(ValueError):
@@ -33,13 +43,14 @@ class LicenseExpressionError(ValueError):
 def normalize(expression: str) -> str:
     """Return a canonical SPDX expression for ``expression``.
 
-    Known non-SPDX spellings are mapped via :data:`ALIASES` first, then the
-    expression is parsed and printed back in canonical form.
+    Each license token between ``AND``/``OR`` operators and parentheses is
+    mapped via :data:`ALIASES` first, then the expression is parsed and printed
+    back in canonical form.
     """
     raw = expression.strip()
     if not raw:
         return ""
-    aliased = ALIASES.get(raw.lower(), raw)
+    aliased = _apply_aliases(raw)
     try:
         parsed = _LICENSING.parse(aliased, simple=False)
     except (ExpressionError, TypeError) as exc:  # pragma: no cover - defensive
@@ -47,6 +58,18 @@ def normalize(expression: str) -> str:
     if parsed is None:
         raise LicenseExpressionError(f"cannot parse license expression {expression!r}")
     return str(parsed)
+
+
+def _apply_aliases(expression: str) -> str:
+    parts = _SEPARATOR.split(expression)
+    return "".join(
+        part if _SEPARATOR.fullmatch(part) or not part.strip() else _alias(part.strip())
+        for part in parts
+    )
+
+
+def _alias(token: str) -> str:
+    return ALIASES.get(token.lower(), token)
 
 
 def license_ids(expression: str) -> list[str]:
