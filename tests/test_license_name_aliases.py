@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from lcg.license_name_aliases import AliasConfigError, invert_aliases, load_aliases
@@ -21,8 +23,6 @@ def test_invert_rejects_non_list_values() -> None:
 
 
 def test_load_examples_file() -> None:
-    from pathlib import Path
-
     aliases = load_aliases(
         Path(__file__).resolve().parents[1] / "examples" / "license-aliases.yaml"
     )
@@ -30,7 +30,7 @@ def test_load_examples_file() -> None:
     assert aliases["http://creativecommons.org/publicdomain/zero/1.0/"] == "CC0-1.0"
 
 
-def test_load_rejects_non_mapping(tmp_path) -> None:
+def test_load_rejects_non_mapping(tmp_path: Path) -> None:
     path = tmp_path / "aliases.yaml"
     path.write_text("- just\n- a\n- list\n", encoding="utf-8")
     with pytest.raises(AliasConfigError):
