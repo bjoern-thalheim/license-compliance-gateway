@@ -161,7 +161,7 @@ def _run_check(
         typer.secho(str(exc), fg=typer.colors.RED, err=True)
         raise typer.Exit(2) from exc
     resolved = resolve(components_of(document), loaded_decisions, aliases)
-    return evaluate(resolved, loaded_policy, sbom_sha256=digest)
+    return evaluate(resolved, loaded_policy, sbom_sha256=digest, aliases=aliases)
 
 
 def _print_findings(report: ComplianceReport) -> None:

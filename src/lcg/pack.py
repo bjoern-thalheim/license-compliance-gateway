@@ -105,7 +105,7 @@ def _build(
 ) -> PackResult:
     components = components_of(document)
     resolved = resolve(components, list(decisions_source), license_aliases)
-    report = evaluate(resolved, policy, sbom_sha256=sbom_sha256)
+    report = evaluate(resolved, policy, sbom_sha256=sbom_sha256, aliases=license_aliases)
 
     texts = _gather_license_texts(resolved, policy, license_texts, report)
     attributions = _gather_attributions(resolved, policy, notices, report)

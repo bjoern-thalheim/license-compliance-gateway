@@ -174,6 +174,24 @@ def test_component_allowance_skips_license_checks() -> None:
     assert report.passed
 
 
+def test_decision_with_alias_spelling_is_accepted(aliases: dict[str, str]) -> None:
+    component = Component(name="alias-lib", version="1.0", license_expression="MIT OR apache2")
+    decision = Decision(
+        component="alias-lib@1.0",
+        expression="MIT OR apache2",
+        chosen="apache2",
+        rationale="Wahl dokumentiert.",
+        decided_by="test",
+    )
+    policy = Policy(
+        allowed_licenses=[LicenseRule(id="MIT"), LicenseRule(id="Apache-2.0")],
+        require_license_texts=False,
+        require_attributions=False,
+    )
+    report = evaluate(resolve([component], [decision], aliases), policy, aliases=aliases)
+    assert report.passed, [f.message for f in report.findings]
+
+
 def test_missing_license_severity_is_configurable() -> None:
     component = Component(name="mystery", version="1.0")
     strict = evaluate(resolve([component], []), Policy(require_license_texts=False))
