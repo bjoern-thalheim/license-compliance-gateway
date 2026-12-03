@@ -33,7 +33,9 @@ ALIASES: dict[str, str] = {
 
 # Splits an expression into license tokens, keeping the separators. SPDX
 # operators are matched case-sensitively, so names like "... and ..." stay whole.
-_SEPARATOR = re.compile(r"(\s+(?:AND|OR)\s+|[()])")
+# Word boundaries instead of whitespace lookaheads: scanning stays linear even
+# for pathological whitespace runs, and operators touching parentheses split too.
+_SEPARATOR = re.compile(r"(\bAND\b|\bOR\b|[()])")
 
 
 class LicenseExpressionError(ValueError):
@@ -61,11 +63,15 @@ def normalize(expression: str) -> str:
 
 
 def _apply_aliases(expression: str) -> str:
-    parts = _SEPARATOR.split(expression)
-    return "".join(
-        part if _SEPARATOR.fullmatch(part) or not part.strip() else _alias(part.strip())
-        for part in parts
-    )
+    tokens: list[str] = []
+    for part in _SEPARATOR.split(expression):
+        if part in ("AND", "OR", "(", ")"):
+            tokens.append(part)
+        elif part.strip():
+            # Collapse inner whitespace so aliasing and the canonical form do
+            # not depend on the SBOM's spacing.
+            tokens.append(_alias(" ".join(part.split())))
+    return " ".join(tokens)
 
 
 def _alias(token: str) -> str:
