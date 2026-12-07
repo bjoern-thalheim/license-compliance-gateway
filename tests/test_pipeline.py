@@ -374,6 +374,32 @@ def test_rebuild_removes_stale_source_artifacts(tmp_path: Path) -> None:
     assert not any(f.startswith("sources/") for f in result.files)
 
 
+def test_source_dir_inside_output_is_not_wiped(tmp_path: Path) -> None:
+    sbom, policy = _gpl_setup(tmp_path)
+    output = tmp_path / "compliance"
+    source_dir = output / "sources"
+    source_dir.mkdir(parents=True)
+    (source_dir / "chkconfig-1.33-6.1.hum1.src.rpm").write_bytes(b"x")
+    result = build_package(PackInputs(sbom=sbom, policy=policy, source_code=source_dir), output)
+    assert result.passed, [f.message for f in result.report.findings]
+    assert (output / "sources" / "chkconfig-1.33-6.1.hum1.src.rpm").read_bytes() == b"x"
+
+
+def test_version_specific_decision_beats_name_only_with_purl(tmp_path: Path) -> None:
+    component = Component(
+        name="alib",
+        version="2.0",
+        purl="pkg:maven/acme/alib@2.0",
+        license_expression="MIT OR Apache-2.0",
+    )
+    decisions = [
+        Decision(component="alib", expression="MIT OR Apache-2.0", chosen="MIT"),
+        Decision(component="alib@2.0", expression="MIT OR Apache-2.0", chosen="Apache-2.0"),
+    ]
+    resolved = resolve([component], decisions)
+    assert resolved[0].effective_licenses == ["Apache-2.0"]
+
+
 def test_build_package_writes_all_artifacts(
     tmp_path: Path,
     sbom_path: Path,

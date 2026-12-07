@@ -64,8 +64,9 @@ def find_decision(component: Component, decisions: list[Decision]) -> Decision |
 def _specificity(decision: Decision, component: Component) -> int:
     if decision.component.endswith("*"):
         return len(decision.component)
-    if decision.component == component.purl:
+    if component.purl and decision.component == component.purl:
         return 10_000
-    if decision.component == component.key:
+    versioned = f"{component.name}@{component.version}" if component.version else ""
+    if decision.component == versioned or decision.component == component.key:
         return 9_000
     return 1_000

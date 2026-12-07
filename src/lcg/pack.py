@@ -119,9 +119,16 @@ def _build(
     output_dir.mkdir(parents=True, exist_ok=True)
     # Managed subdirectories are rebuilt from scratch: artifacts left over
     # from an earlier build would otherwise ship in the package unlisted in
-    # the manifest.
+    # the manifest. Input directories inside them are spared — wiping them
+    # would destroy the very material being packaged.
+    input_dirs = [p for p in (license_texts, notices, source_code) if p is not None]
     for managed in ("licenses", "sources"):
-        shutil.rmtree(output_dir / managed, ignore_errors=True)
+        managed_dir = output_dir / managed
+        overlaps_input = any(
+            _is_within(managed_dir, inp) or _is_within(inp, managed_dir) for inp in input_dirs
+        )
+        if not overlaps_input:
+            shutil.rmtree(managed_dir, ignore_errors=True)
     (output_dir / "licenses").mkdir(exist_ok=True)
 
     written: list[str] = [
@@ -137,7 +144,8 @@ def _build(
     for name, source in sorted(sources.items()):
         target = output_dir / "sources" / name
         target.parent.mkdir(exist_ok=True)
-        shutil.copyfile(source, target)
+        if source.resolve() != target.resolve():
+            shutil.copyfile(source, target)
         written.append(f"sources/{name}")
     written.append(
         _write(
@@ -321,6 +329,14 @@ def _manifest(output_dir: Path, files: list[str], report: ComplianceReport) -> d
 
 def _render(template: str, **context: Any) -> str:
     return _ENV.get_template(template).render(**context)
+
+
+def _is_within(path: Path, ancestor: Path) -> bool:
+    try:
+        path.resolve().relative_to(ancestor.resolve())
+        return True
+    except ValueError:
+        return False
 
 
 def _write(output_dir: Path, relative_path: str, content: str) -> str:
