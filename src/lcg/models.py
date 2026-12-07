@@ -37,6 +37,7 @@ class FindingCode(StrEnum):
     DECISION_INVALID_CHOICE = "decision_invalid_choice"
     LICENSE_TEXT_MISSING = "license_text_missing"
     ATTRIBUTION_MISSING = "attribution_missing"
+    SOURCE_MISSING = "source_missing"
 
 
 class Component(BaseModel):
@@ -82,6 +83,9 @@ class ComponentRule(BaseModel):
 
     match: str
     note: str = ""
+    sources: list[str] = []
+    """Source artifacts (e.g. SRPMs) required for copyleft compliance, as
+    file names within the directory passed via ``--source-code-dir``."""
 
     def matches(self, component: Component) -> bool:
         candidates = [component.purl, component.key, component.name]

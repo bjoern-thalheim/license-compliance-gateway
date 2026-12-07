@@ -181,6 +181,25 @@ decided_at: 2026-09-23
 Ändert sich die Lizenz upstream, meldet das Tool die Entscheidung als veraltet
 (`decision_stale`); eine Wahl außerhalb des Angebots als `decision_invalid_choice`.
 
+## Copyleft: Quelltext-Artefakte ins Paket
+
+Copyleft-Lizenzen (z. B. GPL-2.0-only) verlangen bei Weitergabe ein
+Quelltext-Angebot. Dafür wird die Komponente als Ausnahme freigestellt und
+das Quelltext-Artefakt direkt an der Ausnahme deklariert:
+
+```yaml
+allowed_components:
+  - match: pkg:rpm/redhat/alternatives@1.33-6.1.hum1*
+    note: "Eigenständiges OS-Utility, mere aggregation, keine Verlinkung."
+    sources: [chkconfig-1.33-6.1.hum1.src.rpm]
+```
+
+`lcg build` kopiert die deklarierten Artefakte aus dem Verzeichnis
+`--source-code-dir` in `sources/` im Paket (das Manifest hasht sie mit).
+Fehlt ein deklariertes Artefakt oder das Verzeichnis, ist das der Fehler
+`source_missing` — die Compliance-Behauptung wäre sonst haltlos. Deklariert
+eine Ausnahme keine `sources`, wird nichts kopiert und nichts verlangt.
+
 ## Lizenznamen-Aliase
 
 SBOM-Erzeuger liefern oft Lizenznamen statt SPDX-IDs ("Apache 2.0", Maven-POM-

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -38,6 +39,7 @@ class PackInputs:
     license_texts: Path | None = None
     notices: Path | None = None
     license_aliases: Path | None = None
+    source_code: Path | None = None
 
 
 @dataclass(slots=True)
@@ -65,6 +67,7 @@ def build_package(inputs: PackInputs, output_dir: Path) -> PackResult:
         license_texts=inputs.license_texts,
         notices=inputs.notices,
         license_aliases=load_aliases(inputs.license_aliases) if inputs.license_aliases else {},
+        source_code=inputs.source_code,
         output_dir=output_dir,
     )
 
@@ -88,6 +91,7 @@ def build_package_from_data(
         license_texts=None,
         notices=None,
         license_aliases=license_aliases or {},
+        source_code=None,
         output_dir=output_dir,
     )
 
@@ -101,6 +105,7 @@ def _build(
     license_texts: Path | None,
     notices: Path | None,
     license_aliases: dict[str, str],
+    source_code: Path | None,
     output_dir: Path,
 ) -> PackResult:
     components = components_of(document)
@@ -109,6 +114,7 @@ def _build(
 
     texts = _gather_license_texts(resolved, policy, license_texts, report)
     attributions = _gather_attributions(resolved, policy, notices, report)
+    sources = _collect_sources(resolved, policy, source_code, report)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "licenses").mkdir(exist_ok=True)
@@ -123,6 +129,11 @@ def _build(
     ]
     for file_name, text in sorted(texts.items()):
         written.append(_write(output_dir, f"licenses/{file_name}", text))
+    for name, source in sorted(sources.items()):
+        target = output_dir / "sources" / name
+        target.parent.mkdir(exist_ok=True)
+        shutil.copyfile(source, target)
+        written.append(f"sources/{name}")
     written.append(
         _write(
             output_dir,
@@ -149,6 +160,46 @@ def _build(
         )
     )
     return PackResult(report=report, output_dir=output_dir, files=sorted(written))
+
+
+def _collect_sources(
+    resolved: list[ResolvedComponent],
+    policy: Policy,
+    source_code: Path | None,
+    report: ComplianceReport,
+) -> dict[str, Path]:
+    """Source artifacts of whitelisted components, flattened to file names.
+
+    Copyleft licenses obligate the distributor to offer the corresponding
+    source; artifacts declared via ``sources`` in ``allowed_components`` are
+    copied into the package, a missing artifact is an error.
+    """
+    collected: dict[str, Path] = {}
+    for item in resolved:
+        allowance = next((r for r in policy.allowed_components if r.matches(item.component)), None)
+        if allowance is None:
+            continue
+        for artifact in allowance.sources:
+            name = Path(artifact).name
+            if name in collected:
+                continue
+            source = source_code / name if source_code else None
+            if source is None or not source.is_file():
+                report.findings.append(
+                    Finding(
+                        code=FindingCode.SOURCE_MISSING,
+                        severity=Severity.ERROR,
+                        component=item.component.key,
+                        message=(
+                            f"Source artifact {name!r} required for "
+                            f"{item.component.display} is missing."
+                        ),
+                        hint="Put it into the --source-code-dir directory.",
+                    )
+                )
+                continue
+            collected[name] = source
+    return collected
 
 
 def _gather_license_texts(

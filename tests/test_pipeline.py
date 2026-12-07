@@ -247,6 +247,77 @@ def test_enriched_sbom_does_not_annotate_excluded_types(tmp_path: Path) -> None:
         )
 
 
+def _gpl_setup(tmp_path: Path) -> tuple[Path, Path]:
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "alternatives",
+                "version": "1.33-6.1.hum1",
+                "purl": "pkg:rpm/redhat/alternatives@1.33-6.1.hum1",
+                "licenses": [{"license": {"id": "GPL-2.0-only"}}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\n"
+        "version: '1'\n"
+        "allowed_licenses: []\n"
+        "allowed_components:\n"
+        "  - match: pkg:rpm/redhat/alternatives@1.33-6.1.hum1\n"
+        "    note: Mere aggregation.\n"
+        "    sources: [chkconfig-1.33-6.1.hum1.src.rpm]\n"
+        "require_license_texts: false\n"
+        "require_attributions: false\n",
+        encoding="utf-8",
+    )
+    return sbom, policy
+
+
+def test_declared_source_artifact_is_copied(tmp_path: Path) -> None:
+    sbom, policy = _gpl_setup(tmp_path)
+    source_dir = tmp_path / "source-code"
+    source_dir.mkdir()
+    (source_dir / "chkconfig-1.33-6.1.hum1.src.rpm").write_bytes(b"fake-rpm")
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, source_code=source_dir),
+        tmp_path / "compliance",
+    )
+    assert "sources/chkconfig-1.33-6.1.hum1.src.rpm" in result.files
+    assert (
+        result.output_dir / "sources" / "chkconfig-1.33-6.1.hum1.src.rpm"
+    ).read_bytes() == b"fake-rpm"
+    assert FindingCode.SOURCE_MISSING not in {f.code for f in result.report.findings}
+    assert result.passed
+
+
+def test_missing_source_artifact_is_an_error(tmp_path: Path) -> None:
+    sbom, policy = _gpl_setup(tmp_path)
+    source_dir = tmp_path / "source-code"
+    source_dir.mkdir()
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, source_code=source_dir),
+        tmp_path / "compliance",
+    )
+    missing = [f for f in result.report.findings if f.code == FindingCode.SOURCE_MISSING]
+    assert missing and missing[0].severity == Severity.ERROR
+    assert not result.passed
+
+
+def test_declared_sources_without_source_code_dir_is_an_error(tmp_path: Path) -> None:
+    sbom, policy = _gpl_setup(tmp_path)
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy),
+        tmp_path / "compliance",
+    )
+    assert FindingCode.SOURCE_MISSING in {f.code for f in result.report.findings}
+
+
 def test_build_package_writes_all_artifacts(
     tmp_path: Path,
     sbom_path: Path,
