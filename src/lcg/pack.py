@@ -108,6 +108,17 @@ def _build(
     source_code: Path | None,
     output_dir: Path,
 ) -> PackResult:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    # Artifacts of an earlier build must not linger in the package unlisted
+    # in the manifest. The previous manifest is the only reliable record of
+    # what was generated (anything else may be user input, which must never
+    # be deleted — input directories are spared either way). This runs before
+    # anything reads the inputs, so collection never sees input files that
+    # the cleanup is about to remove.
+    input_dirs = [p for p in (license_texts, notices, source_code) if p is not None]
+    _clean_previous_outputs(output_dir, input_dirs)
+    (output_dir / "licenses").mkdir(exist_ok=True)
+
     components = components_of(document)
     resolved = resolve(components, list(decisions_source), license_aliases)
     report = evaluate(resolved, policy, sbom_sha256=sbom_sha256, aliases=license_aliases)
@@ -115,15 +126,6 @@ def _build(
     texts = _gather_license_texts(resolved, policy, license_texts, report)
     attributions = _gather_attributions(resolved, policy, notices, report)
     sources = _collect_sources(resolved, policy, source_code, report)
-
-    output_dir.mkdir(parents=True, exist_ok=True)
-    # Artifacts of an earlier build must not linger in the package unlisted
-    # in the manifest. The previous manifest is the only reliable record of
-    # what was generated (anything else may be user input, which must never
-    # be deleted — input directories are spared either way).
-    input_dirs = [p for p in (license_texts, notices, source_code) if p is not None]
-    _clean_previous_outputs(output_dir, input_dirs)
-    (output_dir / "licenses").mkdir(exist_ok=True)
 
     written: list[str] = [
         _write(output_dir, "sbom.cdx.json", sbom_bytes.decode("utf-8")),

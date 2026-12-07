@@ -439,6 +439,24 @@ def test_in_place_symlink_is_replaced_by_real_content(tmp_path: Path) -> None:
     assert result.passed
 
 
+def test_input_linking_to_previous_output_fails_cleanly_on_rebuild(tmp_path: Path) -> None:
+    sbom, policy = _gpl_setup(tmp_path)
+    output = tmp_path / "compliance"
+    input_dir = tmp_path / "srpms"
+    input_dir.mkdir()
+    (input_dir / "chkconfig-1.33-6.1.hum1.src.rpm").write_bytes(b"x")
+    inputs = PackInputs(sbom=sbom, policy=policy, source_code=input_dir)
+    build_package(inputs, output)
+    # Kaputtes Nutzer-Setup: der Input wird durch einen Symlink auf das
+    # Build-Ergebnis ersetzt. Der Rebuild darf nicht abstürzen.
+    (input_dir / "chkconfig-1.33-6.1.hum1.src.rpm").unlink()
+    (input_dir / "chkconfig-1.33-6.1.hum1.src.rpm").symlink_to(
+        output / "sources" / "chkconfig-1.33-6.1.hum1.src.rpm"
+    )
+    result = build_package(inputs, output)
+    assert FindingCode.SOURCE_MISSING in {f.code for f in result.report.findings}
+
+
 def test_build_package_writes_all_artifacts(
     tmp_path: Path,
     sbom_path: Path,
