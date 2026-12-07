@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import tempfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -108,17 +109,6 @@ def _build(
     source_code: Path | None,
     output_dir: Path,
 ) -> PackResult:
-    output_dir.mkdir(parents=True, exist_ok=True)
-    # Artifacts of an earlier build must not linger in the package unlisted
-    # in the manifest. The previous manifest is the only reliable record of
-    # what was generated (anything else may be user input, which must never
-    # be deleted — input directories are spared either way). This runs before
-    # anything reads the inputs, so collection never sees input files that
-    # the cleanup is about to remove.
-    input_dirs = [p for p in (license_texts, notices, source_code) if p is not None]
-    _clean_previous_outputs(output_dir, input_dirs)
-    (output_dir / "licenses").mkdir(exist_ok=True)
-
     components = components_of(document)
     resolved = resolve(components, list(decisions_source), license_aliases)
     report = evaluate(resolved, policy, sbom_sha256=sbom_sha256, aliases=license_aliases)
@@ -127,58 +117,76 @@ def _build(
     attributions = _gather_attributions(resolved, policy, notices, report)
     sources = _collect_sources(resolved, policy, source_code, report)
 
-    written: list[str] = [
-        _write(output_dir, "sbom.cdx.json", sbom_bytes.decode("utf-8")),
-        _write(
-            output_dir,
-            "sbom.enriched.cdx.json",
-            json.dumps(_enrich(document, resolved), indent=2) + "\n",
-        ),
-    ]
-    for file_name, text in sorted(texts.items()):
-        written.append(_write(output_dir, f"licenses/{file_name}", text))
-    for name, source in sorted(sources.items()):
-        target = output_dir / "sources" / name
-        target.parent.mkdir(exist_ok=True)
-        same_file = source.resolve() == target.resolve()
-        if target.is_symlink():
-            if same_file:
-                # In-place artifact linking outside the package: a tarball
-                # would ship a dangling link, so materialize the content.
-                content = target.read_bytes()
+    # Every input is staged before the output directory is touched: a build
+    # that fails on broken input must leave a previously generated package
+    # intact, and inputs linking into the output directory survive the
+    # cleanup of earlier build results.
+    staging = Path(tempfile.mkdtemp(prefix="lcg-sources-"))
+    try:
+        staged: dict[str, Path] = {}
+        for name, source in sorted(sources.items()):
+            shutil.copyfile(source, staging / name)
+            staged[name] = staging / name
+
+        output_dir.mkdir(parents=True, exist_ok=True)
+        # Artifacts of an earlier build must not linger in the package
+        # unlisted in the manifest. The previous manifest is the only
+        # reliable record of what was generated (anything else may be user
+        # input, which must never be deleted — input directories are spared
+        # either way).
+        input_dirs = [p for p in (license_texts, notices, source_code) if p is not None]
+        _clean_previous_outputs(output_dir, input_dirs)
+        (output_dir / "licenses").mkdir(exist_ok=True)
+
+        written: list[str] = [
+            _write(output_dir, "sbom.cdx.json", sbom_bytes.decode("utf-8")),
+            _write(
+                output_dir,
+                "sbom.enriched.cdx.json",
+                json.dumps(_enrich(document, resolved), indent=2) + "\n",
+            ),
+        ]
+        for file_name, text in sorted(texts.items()):
+            written.append(_write(output_dir, f"licenses/{file_name}", text))
+        for name, source in sorted(staged.items()):
+            target = output_dir / "sources" / name
+            target.parent.mkdir(exist_ok=True)
+            if target.is_symlink():
+                # Copying onto a link would write through it, outside the
+                # package — replace it with real content instead.
                 target.unlink()
-                target.write_bytes(content)
-            else:
-                target.unlink()
-        if not same_file:
             shutil.copyfile(source, target)
-        written.append(f"sources/{name}")
-    written.append(
-        _write(
-            output_dir,
-            "THIRD-PARTY-NOTICES.md",
-            _render("notices.md.j2", report=report, attributions=attributions),
+            written.append(f"sources/{name}")
+        written.append(
+            _write(
+                output_dir,
+                "THIRD-PARTY-NOTICES.md",
+                _render("notices.md.j2", report=report, attributions=attributions),
+            )
         )
-    )
-    written.append(_write(output_dir, "decisions.md", _render("decisions.md.j2", report=report)))
-    written.append(
-        _write(output_dir, "compliance-report.json", report.model_dump_json(indent=2) + "\n")
-    )
-    written.append(
-        _write(
-            output_dir,
-            "compliance-report.html",
-            _render("report.html.j2", report=report, attributions=attributions),
+        written.append(
+            _write(output_dir, "decisions.md", _render("decisions.md.j2", report=report))
         )
-    )
-    written.append(
-        _write(
-            output_dir,
-            "manifest.json",
-            json.dumps(_manifest(output_dir, written, report), indent=2) + "\n",
+        written.append(
+            _write(output_dir, "compliance-report.json", report.model_dump_json(indent=2) + "\n")
         )
-    )
-    return PackResult(report=report, output_dir=output_dir, files=sorted(written))
+        written.append(
+            _write(
+                output_dir,
+                "compliance-report.html",
+                _render("report.html.j2", report=report, attributions=attributions),
+            )
+        )
+        written.append(
+            _write(
+                output_dir,
+                "manifest.json",
+                json.dumps(_manifest(output_dir, written, report), indent=2) + "\n",
+            )
+        )
+        return PackResult(report=report, output_dir=output_dir, files=sorted(written))
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
 
 
 def _collect_sources(

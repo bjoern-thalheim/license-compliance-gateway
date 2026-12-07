@@ -439,7 +439,7 @@ def test_in_place_symlink_is_replaced_by_real_content(tmp_path: Path) -> None:
     assert result.passed
 
 
-def test_input_linking_to_previous_output_fails_cleanly_on_rebuild(tmp_path: Path) -> None:
+def test_input_linking_to_previous_output_survives_rebuild(tmp_path: Path) -> None:
     sbom, policy = _gpl_setup(tmp_path)
     output = tmp_path / "compliance"
     input_dir = tmp_path / "srpms"
@@ -448,13 +448,59 @@ def test_input_linking_to_previous_output_fails_cleanly_on_rebuild(tmp_path: Pat
     inputs = PackInputs(sbom=sbom, policy=policy, source_code=input_dir)
     build_package(inputs, output)
     # Kaputtes Nutzer-Setup: der Input wird durch einen Symlink auf das
-    # Build-Ergebnis ersetzt. Der Rebuild darf nicht abstürzen.
+    # Build-Ergebnis ersetzt. Der Inhalt wird vor dem Cleanup gestaged,
+    # deshalb baut das Paket trotzdem korrekt.
     (input_dir / "chkconfig-1.33-6.1.hum1.src.rpm").unlink()
     (input_dir / "chkconfig-1.33-6.1.hum1.src.rpm").symlink_to(
         output / "sources" / "chkconfig-1.33-6.1.hum1.src.rpm"
     )
     result = build_package(inputs, output)
-    assert FindingCode.SOURCE_MISSING in {f.code for f in result.report.findings}
+    assert result.passed, [f.message for f in result.report.findings]
+    assert (output / "sources" / "chkconfig-1.33-6.1.hum1.src.rpm").read_bytes() == b"x"
+
+
+def test_failed_rebuild_leaves_previous_package_intact(tmp_path: Path) -> None:
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(
+        json.dumps(
+            {
+                "bomFormat": "CycloneDX",
+                "specVersion": "1.5",
+                "components": [
+                    {
+                        "type": "library",
+                        "name": "alib",
+                        "version": "1.0",
+                        "licenses": [{"license": {"id": "MIT"}}],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\nversion: '1'\nallowed_licenses:\n  - id: MIT\n"
+        "require_license_texts: true\nrequire_attributions: false\n",
+        encoding="utf-8",
+    )
+    texts_dir = tmp_path / "license-texts"
+    texts_dir.mkdir()
+    (texts_dir / "MIT.txt").write_text("MIT text", encoding="utf-8")
+    output = tmp_path / "compliance"
+    inputs = PackInputs(sbom=sbom, policy=policy, license_texts=texts_dir)
+    build_package(inputs, output)
+    manifest_before = (output / "manifest.json").read_bytes()
+    # Kaputter Input: nicht-UTF-8 Lizenztext — der Rebuild wirft, aber das
+    # alte Paket muss unangetastet bleiben.
+    (texts_dir / "MIT.txt").write_bytes(b"\xff\xfe")
+    try:
+        build_package(inputs, output)
+        raise AssertionError("erwartete einen Fehler beim Lesen des Lizenztexts")
+    except UnicodeDecodeError:
+        pass
+    assert (output / "manifest.json").read_bytes() == manifest_before
+    assert (output / "licenses" / "MIT.txt").read_text(encoding="utf-8") == "MIT text"
 
 
 def test_build_package_writes_all_artifacts(
