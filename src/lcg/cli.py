@@ -12,7 +12,7 @@ from typing import Annotated
 
 import typer
 
-from lcg.config import ConfigError, load_decisions, load_policy
+from lcg.config import ConfigError, load_curations, load_decisions, load_policy
 from lcg.evaluate import evaluate
 from lcg.license_name_aliases import AliasConfigError, load_aliases
 from lcg.models import ComplianceReport, Severity
@@ -45,6 +45,14 @@ LicenseAliasesOption = Annotated[
     ),
 ]
 
+CurationsOption = Annotated[
+    Path | None,
+    typer.Option(
+        "--curations",
+        help="Kuratierungsdatei oder -verzeichnis: korrigierte/ergänzte Lizenzen pro Komponente.",
+    ),
+]
+
 DecisionsOption = Annotated[
     Path | None,
     typer.Option("--decisions", "-d", help="Entscheidungsdatei oder -verzeichnis."),
@@ -62,6 +70,7 @@ def check(
     policy: PolicyOption,
     decisions: DecisionsOption = None,
     license_aliases: LicenseAliasesOption = None,
+    curations: CurationsOption = None,
     strict: StrictOption = False,
 ) -> None:
     """Prüft die SBOM gegen die Policy. Exit-Code 1 bei Verstößen.
@@ -69,7 +78,7 @@ def check(
     Komponenten mit Mehrfachlizenz (z. B. "MIT OR Apache-2.0") gelten erst als
     konform, wenn --decisions eine dokumentierte Entscheidung dazu enthält.
     """
-    report = _run_check(sbom, policy, decisions, license_aliases)
+    report = _run_check(sbom, policy, decisions, license_aliases, curations)
     _print_findings(report)
     raise typer.Exit(_exit_code(report, strict))
 
@@ -91,6 +100,7 @@ def build(
         Path | None, typer.Option("--license-texts", help="Verzeichnis mit Lizenztexten.")
     ] = None,
     license_aliases: LicenseAliasesOption = None,
+    curations: CurationsOption = None,
     notices: Annotated[
         Path | None, typer.Option("--notices", help="Verzeichnis mit Attributionen.")
     ] = None,
@@ -124,6 +134,7 @@ def build(
         notices=notices,
         license_aliases=license_aliases,
         source_code=source_code,
+        curations=curations,
     )
     try:
         result = build_package(inputs, output)
@@ -159,16 +170,18 @@ def _run_check(
     policy: Path,
     decisions: Path | None,
     license_aliases: Path | None = None,
+    curations: Path | None = None,
 ) -> ComplianceReport:
     try:
         document, digest = load_sbom(sbom)
         loaded_policy = load_policy(policy)
         loaded_decisions = load_decisions(decisions)
+        loaded_curations = load_curations(curations)
         aliases = load_aliases(license_aliases) if license_aliases else {}
     except (SbomError, ConfigError, AliasConfigError) as exc:
         typer.secho(str(exc), fg=typer.colors.RED, err=True)
         raise typer.Exit(2) from exc
-    resolved = resolve(components_of(document), loaded_decisions, aliases)
+    resolved = resolve(components_of(document), loaded_decisions, aliases, loaded_curations)
     return evaluate(resolved, loaded_policy, sbom_sha256=digest, aliases=aliases)
 
 

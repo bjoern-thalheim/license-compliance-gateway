@@ -1,0 +1,13 @@
+# Kuratierte Lizenzangaben: überschreiben, was die SBOM deklariert —
+# sowohl fehlende als auch falsche Angaben. Jeder Eintrag braucht eine
+# justification, die die Quelle der Korrektur benennt.
+- match: pkg:maven/antlr/antlr@2.7.7
+  license: BSD-3-Clause
+  justification: >
+    Das Maven-POM von antlr:antlr:2.7.7 deklariert die BSD-Lizenz;
+    antlr.org bestätigt BSD-3-Clause. Geprüft am 2026-12-07.
+- match: pkg:maven/org.antlr/antlr-runtime@3.5.3
+  license: BSD-3-Clause
+  justification: >
+    Das Maven-POM von org.antlr:antlr-runtime:3.5.3 deklariert die
+    BSD-Lizenz. Geprüft am 2026-12-07.
