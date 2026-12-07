@@ -503,6 +503,21 @@ def test_failed_rebuild_leaves_previous_package_intact(tmp_path: Path) -> None:
     assert (output / "licenses" / "MIT.txt").read_text(encoding="utf-8") == "MIT text"
 
 
+def test_read_only_in_place_artifact_is_replaced_on_rebuild(tmp_path: Path) -> None:
+    sbom, policy = _gpl_setup(tmp_path)
+    output = tmp_path / "compliance"
+    source_dir = output / "sources"
+    source_dir.mkdir(parents=True)
+    artifact = source_dir / "chkconfig-1.33-6.1.hum1.src.rpm"
+    artifact.write_bytes(b"x")
+    inputs = PackInputs(sbom=sbom, policy=policy, source_code=source_dir)
+    build_package(inputs, output)
+    artifact.chmod(0o444)
+    result = build_package(inputs, output)
+    assert result.passed, [f.message for f in result.report.findings]
+    assert artifact.read_bytes() == b"x"
+
+
 def test_build_package_writes_all_artifacts(
     tmp_path: Path,
     sbom_path: Path,

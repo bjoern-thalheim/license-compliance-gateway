@@ -151,9 +151,10 @@ def _build(
         for name, source in sorted(staged.items()):
             target = output_dir / "sources" / name
             target.parent.mkdir(exist_ok=True)
-            if target.is_symlink():
+            if target.is_symlink() or target.exists():
                 # Copying onto a link would write through it, outside the
-                # package — replace it with real content instead.
+                # package; copying onto a read-only file would fail. The
+                # content is already staged, so replacing is safe.
                 target.unlink()
             shutil.copyfile(source, target)
             written.append(f"sources/{name}")
