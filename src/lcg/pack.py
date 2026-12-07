@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
-import stat
 import tempfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -127,11 +126,8 @@ def _build(
         # Content is staged with default permissions so the builder can
         # always read it back — the input might be readable only through
         # group or other bits, a shape that would lock out the new owner.
-        # The input's own mode is reapplied to the packaged artifact below.
         staged: dict[str, Path] = {}
-        modes: dict[str, int] = {}
         for name, source in sorted(sources.items()):
-            modes[name] = stat.S_IMODE(source.stat().st_mode)
             shutil.copyfile(source, staging / name)
             staged[name] = staging / name
 
@@ -163,11 +159,11 @@ def _build(
                 # package; copying onto a read-only file would fail. The
                 # content is already staged, so replacing is safe.
                 target.unlink()
+            # Package files uniformly follow the builder's umask, exactly
+            # like the reports and license texts: the package is meant for
+            # distribution, and the builder controls access via the umask
+            # and the permissions of the package directory itself.
             shutil.copyfile(source, target)
-            # The input's permission bits apply to the packaged artifact:
-            # an owner-only source artifact must not become world-readable
-            # inside the package.
-            target.chmod(modes[name])
             written.append(f"sources/{name}")
         written.append(
             _write(

@@ -518,7 +518,7 @@ def test_read_only_in_place_artifact_is_replaced_on_rebuild(tmp_path: Path) -> N
     assert artifact.read_bytes() == b"x"
 
 
-def test_source_artifact_keeps_owner_only_permissions(tmp_path: Path) -> None:
+def test_source_artifact_is_owner_readable_in_package(tmp_path: Path) -> None:
     sbom, policy = _gpl_setup(tmp_path)
     source_dir = tmp_path / "source-code"
     source_dir.mkdir()
@@ -527,8 +527,11 @@ def test_source_artifact_keeps_owner_only_permissions(tmp_path: Path) -> None:
     artifact.chmod(0o600)
     output = tmp_path / "compliance"
     build_package(PackInputs(sbom=sbom, policy=policy, source_code=source_dir), output)
-    mode = (output / "sources" / "chkconfig-1.33-6.1.hum1.src.rpm").stat().st_mode & 0o777
-    assert mode == 0o600
+    packaged = output / "sources" / "chkconfig-1.33-6.1.hum1.src.rpm"
+    # Paketdateien folgen einheitlich dem Umask des Builders; der Owner muss
+    # sie in jedem Fall lesen können, sonst scheitert bereits das Hashing.
+    assert packaged.stat().st_mode & 0o400
+    assert packaged.read_bytes() == b"x"
 
 
 def test_build_package_writes_all_artifacts(
