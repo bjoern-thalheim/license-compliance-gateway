@@ -566,6 +566,13 @@ def test_curation_requires_justification() -> None:
         Curation(match="x", license="MIT", justification="")
 
 
+def test_curation_rejects_blank_license() -> None:
+    with pytest.raises(ValidationError):
+        Curation(match="x", license="", justification="j")
+    with pytest.raises(ValidationError):
+        Curation(match="x", license="  ", justification="j")
+
+
 def test_most_specific_curation_wins() -> None:
     component = Component(
         name="antlr", version="2.7.7", purl="pkg:maven/antlr/antlr@2.7.7", license_expression=""

@@ -13,8 +13,9 @@ from __future__ import annotations
 
 from datetime import date
 from enum import StrEnum
+from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 
 class Severity(StrEnum):
@@ -151,6 +152,9 @@ class Decision(BaseModel):
         return ComponentRule(match=self.component).matches(component)
 
 
+NonBlankStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
 class Curation(BaseModel):
     """A corrected or missing license, declared per component.
 
@@ -161,8 +165,8 @@ class Curation(BaseModel):
 
     match: str
     """purl, ``name@version``, name, or a ``*``-suffixed prefix."""
-    license: str
-    justification: str = Field(min_length=1)
+    license: NonBlankStr
+    justification: NonBlankStr
 
     def matches(self, component: Component) -> bool:
         return ComponentRule(match=self.match).matches(component)
