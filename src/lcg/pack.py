@@ -117,6 +117,11 @@ def _build(
     sources = _collect_sources(resolved, policy, source_code, report)
 
     output_dir.mkdir(parents=True, exist_ok=True)
+    # Managed subdirectories are rebuilt from scratch: artifacts left over
+    # from an earlier build would otherwise ship in the package unlisted in
+    # the manifest.
+    for managed in ("licenses", "sources"):
+        shutil.rmtree(output_dir / managed, ignore_errors=True)
     (output_dir / "licenses").mkdir(exist_ok=True)
 
     written: list[str] = [
@@ -176,10 +181,10 @@ def _collect_sources(
     """
     collected: dict[str, Path] = {}
     for item in resolved:
-        allowance = next((r for r in policy.allowed_components if r.matches(item.component)), None)
-        if allowance is None:
-            continue
-        for artifact in allowance.sources:
+        # Union over every matching rule: a broad wildcard without sources
+        # must not hide a narrower rule that declares them.
+        matching = [r for r in policy.allowed_components if r.matches(item.component)]
+        for artifact in (a for rule in matching for a in rule.sources):
             name = Path(artifact).name
             if name in collected:
                 continue

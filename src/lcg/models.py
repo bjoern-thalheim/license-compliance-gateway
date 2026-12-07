@@ -88,7 +88,12 @@ class ComponentRule(BaseModel):
     file names within the directory passed via ``--source-code-dir``."""
 
     def matches(self, component: Component) -> bool:
-        candidates = [component.purl, component.key, component.name]
+        candidates = [
+            component.purl,
+            component.key,
+            f"{component.name}@{component.version}" if component.version else "",
+            component.name,
+        ]
         if self.match.endswith("*"):
             prefix = self.match[:-1]
             return any(c.startswith(prefix) for c in candidates if c)

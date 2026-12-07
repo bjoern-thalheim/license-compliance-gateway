@@ -318,6 +318,62 @@ def test_declared_sources_without_source_code_dir_is_an_error(tmp_path: Path) ->
     assert FindingCode.SOURCE_MISSING in {f.code for f in result.report.findings}
 
 
+def test_wildcard_rule_does_not_hide_declared_sources(tmp_path: Path) -> None:
+    sbom, policy = _gpl_setup(tmp_path)
+    text = policy.read_text("utf-8")
+    # A broad wildcard without sources, listed BEFORE the specific rule.
+    policy.write_text(
+        text.replace(
+            "allowed_components:\n",
+            "allowed_components:\n  - match: pkg:rpm/redhat/*\n    note: breit\n",
+        ),
+        encoding="utf-8",
+    )
+    source_dir = tmp_path / "source-code"
+    source_dir.mkdir()
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, source_code=source_dir),
+        tmp_path / "compliance",
+    )
+    assert FindingCode.SOURCE_MISSING in {f.code for f in result.report.findings}
+
+
+def test_source_rule_matches_name_at_version_with_purl(tmp_path: Path) -> None:
+    sbom, policy = _gpl_setup(tmp_path)
+    policy.write_text(
+        policy.read_text("utf-8").replace(
+            "match: pkg:rpm/redhat/alternatives@1.33-6.1.hum1",
+            "match: alternatives@1.33-6.1.hum1",
+        ),
+        encoding="utf-8",
+    )
+    source_dir = tmp_path / "source-code"
+    source_dir.mkdir()
+    (source_dir / "chkconfig-1.33-6.1.hum1.src.rpm").write_bytes(b"x")
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, source_code=source_dir),
+        tmp_path / "compliance",
+    )
+    assert result.passed, [f.message for f in result.report.findings]
+
+
+def test_rebuild_removes_stale_source_artifacts(tmp_path: Path) -> None:
+    sbom, policy = _gpl_setup(tmp_path)
+    source_dir = tmp_path / "source-code"
+    source_dir.mkdir()
+    (source_dir / "chkconfig-1.33-6.1.hum1.src.rpm").write_bytes(b"x")
+    output = tmp_path / "compliance"
+    build_package(PackInputs(sbom=sbom, policy=policy, source_code=source_dir), output)
+    # Policy ändert sich: keine sources mehr deklariert.
+    policy.write_text(
+        policy.read_text("utf-8").replace("    sources: [chkconfig-1.33-6.1.hum1.src.rpm]\n", ""),
+        encoding="utf-8",
+    )
+    result = build_package(PackInputs(sbom=sbom, policy=policy, source_code=source_dir), output)
+    assert not (output / "sources" / "chkconfig-1.33-6.1.hum1.src.rpm").exists()
+    assert not any(f.startswith("sources/") for f in result.files)
+
+
 def test_build_package_writes_all_artifacts(
     tmp_path: Path,
     sbom_path: Path,
