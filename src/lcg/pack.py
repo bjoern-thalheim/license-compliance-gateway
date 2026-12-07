@@ -125,7 +125,7 @@ def _build(
     try:
         staged: dict[str, Path] = {}
         for name, source in sorted(sources.items()):
-            shutil.copyfile(source, staging / name)
+            shutil.copy2(source, staging / name)
             staged[name] = staging / name
 
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -156,7 +156,9 @@ def _build(
                 # package; copying onto a read-only file would fail. The
                 # content is already staged, so replacing is safe.
                 target.unlink()
-            shutil.copyfile(source, target)
+            # copy2 keeps the input's permission bits: an owner-only source
+            # artifact must not become world-readable inside the package.
+            shutil.copy2(source, target)
             written.append(f"sources/{name}")
         written.append(
             _write(
