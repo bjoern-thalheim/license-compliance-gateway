@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
+import tempfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -38,6 +40,7 @@ class PackInputs:
     license_texts: Path | None = None
     notices: Path | None = None
     license_aliases: Path | None = None
+    source_code: Path | None = None
 
 
 @dataclass(slots=True)
@@ -65,6 +68,7 @@ def build_package(inputs: PackInputs, output_dir: Path) -> PackResult:
         license_texts=inputs.license_texts,
         notices=inputs.notices,
         license_aliases=load_aliases(inputs.license_aliases) if inputs.license_aliases else {},
+        source_code=inputs.source_code,
         output_dir=output_dir,
     )
 
@@ -88,6 +92,7 @@ def build_package_from_data(
         license_texts=None,
         notices=None,
         license_aliases=license_aliases or {},
+        source_code=None,
         output_dir=output_dir,
     )
 
@@ -101,6 +106,7 @@ def _build(
     license_texts: Path | None,
     notices: Path | None,
     license_aliases: dict[str, str],
+    source_code: Path | None,
     output_dir: Path,
 ) -> PackResult:
     components = components_of(document)
@@ -109,46 +115,126 @@ def _build(
 
     texts = _gather_license_texts(resolved, policy, license_texts, report)
     attributions = _gather_attributions(resolved, policy, notices, report)
+    sources = _collect_sources(resolved, policy, source_code, report)
 
-    output_dir.mkdir(parents=True, exist_ok=True)
-    (output_dir / "licenses").mkdir(exist_ok=True)
+    # Every input is staged before the output directory is touched: a build
+    # that fails on broken input must leave a previously generated package
+    # intact, and inputs linking into the output directory survive the
+    # cleanup of earlier build results.
+    staging = Path(tempfile.mkdtemp(prefix="lcg-sources-"))
+    try:
+        # Content is staged with default permissions so the builder can
+        # always read it back — the input might be readable only through
+        # group or other bits, a shape that would lock out the new owner.
+        staged: dict[str, Path] = {}
+        for name, source in sorted(sources.items()):
+            shutil.copyfile(source, staging / name)
+            staged[name] = staging / name
 
-    written: list[str] = [
-        _write(output_dir, "sbom.cdx.json", sbom_bytes.decode("utf-8")),
-        _write(
-            output_dir,
-            "sbom.enriched.cdx.json",
-            json.dumps(_enrich(document, resolved), indent=2) + "\n",
-        ),
-    ]
-    for file_name, text in sorted(texts.items()):
-        written.append(_write(output_dir, f"licenses/{file_name}", text))
-    written.append(
-        _write(
-            output_dir,
-            "THIRD-PARTY-NOTICES.md",
-            _render("notices.md.j2", report=report, attributions=attributions),
+        output_dir.mkdir(parents=True, exist_ok=True)
+        # Artifacts of an earlier build must not linger in the package
+        # unlisted in the manifest. The previous manifest is the only
+        # reliable record of what was generated (anything else may be user
+        # input, which must never be deleted — input directories are spared
+        # either way).
+        input_dirs = [p for p in (license_texts, notices, source_code) if p is not None]
+        _clean_previous_outputs(output_dir, input_dirs)
+        (output_dir / "licenses").mkdir(exist_ok=True)
+
+        written: list[str] = [
+            _write(output_dir, "sbom.cdx.json", sbom_bytes.decode("utf-8")),
+            _write(
+                output_dir,
+                "sbom.enriched.cdx.json",
+                json.dumps(_enrich(document, resolved), indent=2) + "\n",
+            ),
+        ]
+        for file_name, text in sorted(texts.items()):
+            written.append(_write(output_dir, f"licenses/{file_name}", text))
+        for name, source in sorted(staged.items()):
+            target = output_dir / "sources" / name
+            target.parent.mkdir(exist_ok=True)
+            if target.is_symlink() or target.exists():
+                # Copying onto a link would write through it, outside the
+                # package; copying onto a read-only file would fail. The
+                # content is already staged, so replacing is safe.
+                target.unlink()
+            # Package files uniformly follow the builder's umask, exactly
+            # like the reports and license texts: the package is meant for
+            # distribution, and the builder controls access via the umask
+            # and the permissions of the package directory itself.
+            shutil.copyfile(source, target)
+            written.append(f"sources/{name}")
+        written.append(
+            _write(
+                output_dir,
+                "THIRD-PARTY-NOTICES.md",
+                _render("notices.md.j2", report=report, attributions=attributions),
+            )
         )
-    )
-    written.append(_write(output_dir, "decisions.md", _render("decisions.md.j2", report=report)))
-    written.append(
-        _write(output_dir, "compliance-report.json", report.model_dump_json(indent=2) + "\n")
-    )
-    written.append(
-        _write(
-            output_dir,
-            "compliance-report.html",
-            _render("report.html.j2", report=report, attributions=attributions),
+        written.append(
+            _write(output_dir, "decisions.md", _render("decisions.md.j2", report=report))
         )
-    )
-    written.append(
-        _write(
-            output_dir,
-            "manifest.json",
-            json.dumps(_manifest(output_dir, written, report), indent=2) + "\n",
+        written.append(
+            _write(output_dir, "compliance-report.json", report.model_dump_json(indent=2) + "\n")
         )
-    )
-    return PackResult(report=report, output_dir=output_dir, files=sorted(written))
+        written.append(
+            _write(
+                output_dir,
+                "compliance-report.html",
+                _render("report.html.j2", report=report, attributions=attributions),
+            )
+        )
+        written.append(
+            _write(
+                output_dir,
+                "manifest.json",
+                json.dumps(_manifest(output_dir, written, report), indent=2) + "\n",
+            )
+        )
+        return PackResult(report=report, output_dir=output_dir, files=sorted(written))
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+
+def _collect_sources(
+    resolved: list[ResolvedComponent],
+    policy: Policy,
+    source_code: Path | None,
+    report: ComplianceReport,
+) -> dict[str, Path]:
+    """Source artifacts of whitelisted components, flattened to file names.
+
+    Copyleft licenses obligate the distributor to offer the corresponding
+    source; artifacts declared via ``sources`` in ``allowed_components`` are
+    copied into the package, a missing artifact is an error.
+    """
+    collected: dict[str, Path] = {}
+    for item in resolved:
+        # Union over every matching rule: a broad wildcard without sources
+        # must not hide a narrower rule that declares them.
+        matching = [r for r in policy.allowed_components if r.matches(item.component)]
+        for artifact in (a for rule in matching for a in rule.sources):
+            name = Path(artifact).name
+            if name in collected:
+                continue
+            source = source_code / name if source_code else None
+            if source is None or not source.is_file():
+                report.findings.append(
+                    Finding(
+                        code=FindingCode.SOURCE_MISSING,
+                        severity=Severity.ERROR,
+                        component=item.component.key,
+                        message=(
+                            f"Source artifact {name!r} required for "
+                            f"{item.component.display} is missing."
+                        ),
+                        hint="Put it into the --source-code-dir directory.",
+                    )
+                )
+                continue
+            collected[name] = source
+    return collected
 
 
 def _gather_license_texts(
@@ -265,6 +351,38 @@ def _manifest(output_dir: Path, files: list[str], report: ComplianceReport) -> d
 
 def _render(template: str, **context: Any) -> str:
     return _ENV.get_template(template).render(**context)
+
+
+def _clean_previous_outputs(output_dir: Path, input_dirs: list[Path]) -> None:
+    """Remove files a previous build wrote, as recorded in its manifest.
+
+    User input files are never deleted, even when a previous build listed
+    them — their location inside an input directory marks them as source
+    material, not as generated output.
+    """
+    manifest_path = output_dir / "manifest.json"
+    if not manifest_path.is_file():
+        return
+    try:
+        previous = json.loads(manifest_path.read_text(encoding="utf-8")).get("files", {})
+    except (OSError, json.JSONDecodeError):
+        return
+    for relative in previous:
+        target = output_dir / relative
+        if not _is_within(target, output_dir):
+            continue
+        if any(_is_within(target, inp) for inp in input_dirs):
+            continue
+        if target.is_file() or target.is_symlink():
+            target.unlink()
+
+
+def _is_within(path: Path, ancestor: Path) -> bool:
+    try:
+        path.resolve().relative_to(ancestor.resolve())
+        return True
+    except ValueError:
+        return False
 
 
 def _write(output_dir: Path, relative_path: str, content: str) -> str:

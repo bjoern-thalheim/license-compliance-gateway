@@ -247,6 +247,293 @@ def test_enriched_sbom_does_not_annotate_excluded_types(tmp_path: Path) -> None:
         )
 
 
+def _gpl_setup(tmp_path: Path) -> tuple[Path, Path]:
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "alternatives",
+                "version": "1.33-6.1.hum1",
+                "purl": "pkg:rpm/redhat/alternatives@1.33-6.1.hum1",
+                "licenses": [{"license": {"id": "GPL-2.0-only"}}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\n"
+        "version: '1'\n"
+        "allowed_licenses: []\n"
+        "allowed_components:\n"
+        "  - match: pkg:rpm/redhat/alternatives@1.33-6.1.hum1\n"
+        "    note: Mere aggregation.\n"
+        "    sources: [chkconfig-1.33-6.1.hum1.src.rpm]\n"
+        "require_license_texts: false\n"
+        "require_attributions: false\n",
+        encoding="utf-8",
+    )
+    return sbom, policy
+
+
+def test_declared_source_artifact_is_copied(tmp_path: Path) -> None:
+    sbom, policy = _gpl_setup(tmp_path)
+    source_dir = tmp_path / "source-code"
+    source_dir.mkdir()
+    (source_dir / "chkconfig-1.33-6.1.hum1.src.rpm").write_bytes(b"fake-rpm")
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, source_code=source_dir),
+        tmp_path / "compliance",
+    )
+    assert "sources/chkconfig-1.33-6.1.hum1.src.rpm" in result.files
+    assert (
+        result.output_dir / "sources" / "chkconfig-1.33-6.1.hum1.src.rpm"
+    ).read_bytes() == b"fake-rpm"
+    assert FindingCode.SOURCE_MISSING not in {f.code for f in result.report.findings}
+    assert result.passed
+
+
+def test_missing_source_artifact_is_an_error(tmp_path: Path) -> None:
+    sbom, policy = _gpl_setup(tmp_path)
+    source_dir = tmp_path / "source-code"
+    source_dir.mkdir()
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, source_code=source_dir),
+        tmp_path / "compliance",
+    )
+    missing = [f for f in result.report.findings if f.code == FindingCode.SOURCE_MISSING]
+    assert missing and missing[0].severity == Severity.ERROR
+    assert not result.passed
+
+
+def test_declared_sources_without_source_code_dir_is_an_error(tmp_path: Path) -> None:
+    sbom, policy = _gpl_setup(tmp_path)
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy),
+        tmp_path / "compliance",
+    )
+    assert FindingCode.SOURCE_MISSING in {f.code for f in result.report.findings}
+
+
+def test_wildcard_rule_does_not_hide_declared_sources(tmp_path: Path) -> None:
+    sbom, policy = _gpl_setup(tmp_path)
+    text = policy.read_text("utf-8")
+    # A broad wildcard without sources, listed BEFORE the specific rule.
+    policy.write_text(
+        text.replace(
+            "allowed_components:\n",
+            "allowed_components:\n  - match: pkg:rpm/redhat/*\n    note: breit\n",
+        ),
+        encoding="utf-8",
+    )
+    source_dir = tmp_path / "source-code"
+    source_dir.mkdir()
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, source_code=source_dir),
+        tmp_path / "compliance",
+    )
+    assert FindingCode.SOURCE_MISSING in {f.code for f in result.report.findings}
+
+
+def test_source_rule_matches_name_at_version_with_purl(tmp_path: Path) -> None:
+    sbom, policy = _gpl_setup(tmp_path)
+    policy.write_text(
+        policy.read_text("utf-8").replace(
+            "match: pkg:rpm/redhat/alternatives@1.33-6.1.hum1",
+            "match: alternatives@1.33-6.1.hum1",
+        ),
+        encoding="utf-8",
+    )
+    source_dir = tmp_path / "source-code"
+    source_dir.mkdir()
+    (source_dir / "chkconfig-1.33-6.1.hum1.src.rpm").write_bytes(b"x")
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, source_code=source_dir),
+        tmp_path / "compliance",
+    )
+    assert result.passed, [f.message for f in result.report.findings]
+
+
+def test_rebuild_removes_stale_source_artifacts(tmp_path: Path) -> None:
+    sbom, policy = _gpl_setup(tmp_path)
+    source_dir = tmp_path / "source-code"
+    source_dir.mkdir()
+    (source_dir / "chkconfig-1.33-6.1.hum1.src.rpm").write_bytes(b"x")
+    output = tmp_path / "compliance"
+    build_package(PackInputs(sbom=sbom, policy=policy, source_code=source_dir), output)
+    # Policy ändert sich: keine sources mehr deklariert.
+    policy.write_text(
+        policy.read_text("utf-8").replace("    sources: [chkconfig-1.33-6.1.hum1.src.rpm]\n", ""),
+        encoding="utf-8",
+    )
+    result = build_package(PackInputs(sbom=sbom, policy=policy, source_code=source_dir), output)
+    assert not (output / "sources" / "chkconfig-1.33-6.1.hum1.src.rpm").exists()
+    assert not any(f.startswith("sources/") for f in result.files)
+
+
+def test_source_dir_inside_output_is_not_wiped(tmp_path: Path) -> None:
+    sbom, policy = _gpl_setup(tmp_path)
+    output = tmp_path / "compliance"
+    source_dir = output / "sources"
+    source_dir.mkdir(parents=True)
+    (source_dir / "chkconfig-1.33-6.1.hum1.src.rpm").write_bytes(b"x")
+    result = build_package(PackInputs(sbom=sbom, policy=policy, source_code=source_dir), output)
+    assert result.passed, [f.message for f in result.report.findings]
+    assert (output / "sources" / "chkconfig-1.33-6.1.hum1.src.rpm").read_bytes() == b"x"
+
+
+def test_version_specific_decision_beats_name_only_with_purl(tmp_path: Path) -> None:
+    component = Component(
+        name="alib",
+        version="2.0",
+        purl="pkg:maven/acme/alib@2.0",
+        license_expression="MIT OR Apache-2.0",
+    )
+    decisions = [
+        Decision(component="alib", expression="MIT OR Apache-2.0", chosen="MIT"),
+        Decision(component="alib@2.0", expression="MIT OR Apache-2.0", chosen="Apache-2.0"),
+    ]
+    resolved = resolve([component], decisions)
+    assert resolved[0].effective_licenses == ["Apache-2.0"]
+
+
+def test_rebuild_cleans_stale_artifacts_despite_overlapping_input(tmp_path: Path) -> None:
+    sbom, policy = _gpl_setup(tmp_path)
+    output = tmp_path / "compliance"
+    source_dir = output / "sources"
+    source_dir.mkdir(parents=True)
+    (source_dir / "chkconfig-1.33-6.1.hum1.src.rpm").write_bytes(b"x")
+    inputs = PackInputs(sbom=sbom, policy=policy, source_code=source_dir)
+    build_package(inputs, output)
+    # Veraltetes Artefakt eines früheren Builds — der nächste Build muss es
+    # über das Manifest entfernen, obwohl das Input-Verzeichnis überlappt.
+    stale = output / "licenses" / "MIT.txt"
+    stale.write_text("stale", encoding="utf-8")
+    # simuliere: es war Teil des ersten Builds
+    import json as _json
+
+    manifest = _json.loads((output / "manifest.json").read_text("utf-8"))
+    manifest["files"]["licenses/MIT.txt"] = "0" * 64
+    (output / "manifest.json").write_text(_json.dumps(manifest), encoding="utf-8")
+    build_package(inputs, output)
+    assert not stale.exists()
+    # Input selbst bleibt immer erhalten
+    assert (source_dir / "chkconfig-1.33-6.1.hum1.src.rpm").exists()
+
+
+def test_in_place_symlink_is_replaced_by_real_content(tmp_path: Path) -> None:
+    sbom, policy = _gpl_setup(tmp_path)
+    output = tmp_path / "compliance"
+    source_dir = output / "sources"
+    source_dir.mkdir(parents=True)
+    outside = tmp_path / "real.rpm"
+    outside.write_bytes(b"real-content")
+    (source_dir / "chkconfig-1.33-6.1.hum1.src.rpm").symlink_to(outside)
+    result = build_package(PackInputs(sbom=sbom, policy=policy, source_code=source_dir), output)
+    target = output / "sources" / "chkconfig-1.33-6.1.hum1.src.rpm"
+    assert not target.is_symlink()
+    assert target.read_bytes() == b"real-content"
+    assert result.passed
+
+
+def test_input_linking_to_previous_output_survives_rebuild(tmp_path: Path) -> None:
+    sbom, policy = _gpl_setup(tmp_path)
+    output = tmp_path / "compliance"
+    input_dir = tmp_path / "srpms"
+    input_dir.mkdir()
+    (input_dir / "chkconfig-1.33-6.1.hum1.src.rpm").write_bytes(b"x")
+    inputs = PackInputs(sbom=sbom, policy=policy, source_code=input_dir)
+    build_package(inputs, output)
+    # Kaputtes Nutzer-Setup: der Input wird durch einen Symlink auf das
+    # Build-Ergebnis ersetzt. Der Inhalt wird vor dem Cleanup gestaged,
+    # deshalb baut das Paket trotzdem korrekt.
+    (input_dir / "chkconfig-1.33-6.1.hum1.src.rpm").unlink()
+    (input_dir / "chkconfig-1.33-6.1.hum1.src.rpm").symlink_to(
+        output / "sources" / "chkconfig-1.33-6.1.hum1.src.rpm"
+    )
+    result = build_package(inputs, output)
+    assert result.passed, [f.message for f in result.report.findings]
+    assert (output / "sources" / "chkconfig-1.33-6.1.hum1.src.rpm").read_bytes() == b"x"
+
+
+def test_failed_rebuild_leaves_previous_package_intact(tmp_path: Path) -> None:
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(
+        json.dumps(
+            {
+                "bomFormat": "CycloneDX",
+                "specVersion": "1.5",
+                "components": [
+                    {
+                        "type": "library",
+                        "name": "alib",
+                        "version": "1.0",
+                        "licenses": [{"license": {"id": "MIT"}}],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\nversion: '1'\nallowed_licenses:\n  - id: MIT\n"
+        "require_license_texts: true\nrequire_attributions: false\n",
+        encoding="utf-8",
+    )
+    texts_dir = tmp_path / "license-texts"
+    texts_dir.mkdir()
+    (texts_dir / "MIT.txt").write_text("MIT text", encoding="utf-8")
+    output = tmp_path / "compliance"
+    inputs = PackInputs(sbom=sbom, policy=policy, license_texts=texts_dir)
+    build_package(inputs, output)
+    manifest_before = (output / "manifest.json").read_bytes()
+    # Kaputter Input: nicht-UTF-8 Lizenztext — der Rebuild wirft, aber das
+    # alte Paket muss unangetastet bleiben.
+    (texts_dir / "MIT.txt").write_bytes(b"\xff\xfe")
+    try:
+        build_package(inputs, output)
+        raise AssertionError("erwartete einen Fehler beim Lesen des Lizenztexts")
+    except UnicodeDecodeError:
+        pass
+    assert (output / "manifest.json").read_bytes() == manifest_before
+    assert (output / "licenses" / "MIT.txt").read_text(encoding="utf-8") == "MIT text"
+
+
+def test_read_only_in_place_artifact_is_replaced_on_rebuild(tmp_path: Path) -> None:
+    sbom, policy = _gpl_setup(tmp_path)
+    output = tmp_path / "compliance"
+    source_dir = output / "sources"
+    source_dir.mkdir(parents=True)
+    artifact = source_dir / "chkconfig-1.33-6.1.hum1.src.rpm"
+    artifact.write_bytes(b"x")
+    inputs = PackInputs(sbom=sbom, policy=policy, source_code=source_dir)
+    build_package(inputs, output)
+    artifact.chmod(0o444)
+    result = build_package(inputs, output)
+    assert result.passed, [f.message for f in result.report.findings]
+    assert artifact.read_bytes() == b"x"
+
+
+def test_source_artifact_is_owner_readable_in_package(tmp_path: Path) -> None:
+    sbom, policy = _gpl_setup(tmp_path)
+    source_dir = tmp_path / "source-code"
+    source_dir.mkdir()
+    artifact = source_dir / "chkconfig-1.33-6.1.hum1.src.rpm"
+    artifact.write_bytes(b"x")
+    artifact.chmod(0o600)
+    output = tmp_path / "compliance"
+    build_package(PackInputs(sbom=sbom, policy=policy, source_code=source_dir), output)
+    packaged = output / "sources" / "chkconfig-1.33-6.1.hum1.src.rpm"
+    # Paketdateien folgen einheitlich dem Umask des Builders; der Owner muss
+    # sie in jedem Fall lesen können, sonst scheitert bereits das Hashing.
+    assert packaged.stat().st_mode & 0o400
+    assert packaged.read_bytes() == b"x"
+
+
 def test_build_package_writes_all_artifacts(
     tmp_path: Path,
     sbom_path: Path,

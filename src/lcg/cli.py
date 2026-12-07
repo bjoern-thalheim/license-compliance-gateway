@@ -94,6 +94,13 @@ def build(
     notices: Annotated[
         Path | None, typer.Option("--notices", help="Verzeichnis mit Attributionen.")
     ] = None,
+    source_code: Annotated[
+        Path | None,
+        typer.Option(
+            "--source-code-dir",
+            help="Verzeichnis mit Quelltext-Artefakten (z. B. SRPMs) für Copyleft-Komponenten.",
+        ),
+    ] = None,
     strict: StrictOption = False,
     fail_on_error: Annotated[
         bool,
@@ -116,6 +123,7 @@ def build(
         license_texts=license_texts,
         notices=notices,
         license_aliases=license_aliases,
+        source_code=source_code,
     )
     try:
         result = build_package(inputs, output)
