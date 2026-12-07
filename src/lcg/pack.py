@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import stat
 import tempfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -123,9 +124,15 @@ def _build(
     # cleanup of earlier build results.
     staging = Path(tempfile.mkdtemp(prefix="lcg-sources-"))
     try:
+        # Content is staged with default permissions so the builder can
+        # always read it back — the input might be readable only through
+        # group or other bits, a shape that would lock out the new owner.
+        # The input's own mode is reapplied to the packaged artifact below.
         staged: dict[str, Path] = {}
+        modes: dict[str, int] = {}
         for name, source in sorted(sources.items()):
-            shutil.copy2(source, staging / name)
+            modes[name] = stat.S_IMODE(source.stat().st_mode)
+            shutil.copyfile(source, staging / name)
             staged[name] = staging / name
 
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -156,9 +163,11 @@ def _build(
                 # package; copying onto a read-only file would fail. The
                 # content is already staged, so replacing is safe.
                 target.unlink()
-            # copy2 keeps the input's permission bits: an owner-only source
-            # artifact must not become world-readable inside the package.
-            shutil.copy2(source, target)
+            shutil.copyfile(source, target)
+            # The input's permission bits apply to the packaged artifact:
+            # an owner-only source artifact must not become world-readable
+            # inside the package.
+            target.chmod(modes[name])
             written.append(f"sources/{name}")
         written.append(
             _write(
