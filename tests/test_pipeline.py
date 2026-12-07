@@ -400,6 +400,45 @@ def test_version_specific_decision_beats_name_only_with_purl(tmp_path: Path) -> 
     assert resolved[0].effective_licenses == ["Apache-2.0"]
 
 
+def test_rebuild_cleans_stale_artifacts_despite_overlapping_input(tmp_path: Path) -> None:
+    sbom, policy = _gpl_setup(tmp_path)
+    output = tmp_path / "compliance"
+    source_dir = output / "sources"
+    source_dir.mkdir(parents=True)
+    (source_dir / "chkconfig-1.33-6.1.hum1.src.rpm").write_bytes(b"x")
+    inputs = PackInputs(sbom=sbom, policy=policy, source_code=source_dir)
+    build_package(inputs, output)
+    # Veraltetes Artefakt eines früheren Builds — der nächste Build muss es
+    # über das Manifest entfernen, obwohl das Input-Verzeichnis überlappt.
+    stale = output / "licenses" / "MIT.txt"
+    stale.write_text("stale", encoding="utf-8")
+    # simuliere: es war Teil des ersten Builds
+    import json as _json
+
+    manifest = _json.loads((output / "manifest.json").read_text("utf-8"))
+    manifest["files"]["licenses/MIT.txt"] = "0" * 64
+    (output / "manifest.json").write_text(_json.dumps(manifest), encoding="utf-8")
+    build_package(inputs, output)
+    assert not stale.exists()
+    # Input selbst bleibt immer erhalten
+    assert (source_dir / "chkconfig-1.33-6.1.hum1.src.rpm").exists()
+
+
+def test_in_place_symlink_is_replaced_by_real_content(tmp_path: Path) -> None:
+    sbom, policy = _gpl_setup(tmp_path)
+    output = tmp_path / "compliance"
+    source_dir = output / "sources"
+    source_dir.mkdir(parents=True)
+    outside = tmp_path / "real.rpm"
+    outside.write_bytes(b"real-content")
+    (source_dir / "chkconfig-1.33-6.1.hum1.src.rpm").symlink_to(outside)
+    result = build_package(PackInputs(sbom=sbom, policy=policy, source_code=source_dir), output)
+    target = output / "sources" / "chkconfig-1.33-6.1.hum1.src.rpm"
+    assert not target.is_symlink()
+    assert target.read_bytes() == b"real-content"
+    assert result.passed
+
+
 def test_build_package_writes_all_artifacts(
     tmp_path: Path,
     sbom_path: Path,

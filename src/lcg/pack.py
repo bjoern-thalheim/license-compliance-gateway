@@ -117,18 +117,12 @@ def _build(
     sources = _collect_sources(resolved, policy, source_code, report)
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    # Managed subdirectories are rebuilt from scratch: artifacts left over
-    # from an earlier build would otherwise ship in the package unlisted in
-    # the manifest. Input directories inside them are spared — wiping them
-    # would destroy the very material being packaged.
+    # Artifacts of an earlier build must not linger in the package unlisted
+    # in the manifest. The previous manifest is the only reliable record of
+    # what was generated (anything else may be user input, which must never
+    # be deleted — input directories are spared either way).
     input_dirs = [p for p in (license_texts, notices, source_code) if p is not None]
-    for managed in ("licenses", "sources"):
-        managed_dir = output_dir / managed
-        overlaps_input = any(
-            _is_within(managed_dir, inp) or _is_within(inp, managed_dir) for inp in input_dirs
-        )
-        if not overlaps_input:
-            shutil.rmtree(managed_dir, ignore_errors=True)
+    _clean_previous_outputs(output_dir, input_dirs)
     (output_dir / "licenses").mkdir(exist_ok=True)
 
     written: list[str] = [
@@ -144,7 +138,17 @@ def _build(
     for name, source in sorted(sources.items()):
         target = output_dir / "sources" / name
         target.parent.mkdir(exist_ok=True)
-        if source.resolve() != target.resolve():
+        same_file = source.resolve() == target.resolve()
+        if target.is_symlink():
+            if same_file:
+                # In-place artifact linking outside the package: a tarball
+                # would ship a dangling link, so materialize the content.
+                content = target.read_bytes()
+                target.unlink()
+                target.write_bytes(content)
+            else:
+                target.unlink()
+        if not same_file:
             shutil.copyfile(source, target)
         written.append(f"sources/{name}")
     written.append(
@@ -329,6 +333,30 @@ def _manifest(output_dir: Path, files: list[str], report: ComplianceReport) -> d
 
 def _render(template: str, **context: Any) -> str:
     return _ENV.get_template(template).render(**context)
+
+
+def _clean_previous_outputs(output_dir: Path, input_dirs: list[Path]) -> None:
+    """Remove files a previous build wrote, as recorded in its manifest.
+
+    User input files are never deleted, even when a previous build listed
+    them — their location inside an input directory marks them as source
+    material, not as generated output.
+    """
+    manifest_path = output_dir / "manifest.json"
+    if not manifest_path.is_file():
+        return
+    try:
+        previous = json.loads(manifest_path.read_text(encoding="utf-8")).get("files", {})
+    except (OSError, json.JSONDecodeError):
+        return
+    for relative in previous:
+        target = output_dir / relative
+        if not _is_within(target, output_dir):
+            continue
+        if any(_is_within(target, inp) for inp in input_dirs):
+            continue
+        if target.is_file() or target.is_symlink():
+            target.unlink()
 
 
 def _is_within(path: Path, ancestor: Path) -> bool:
