@@ -18,7 +18,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from lcg.license_name_aliases import AliasConfigError, invert_aliases
-from lcg.models import ComplianceReport, Decision, Policy
+from lcg.models import ComplianceReport, Curation, Decision, Policy
 from lcg.pack import PackResult, build_package_from_data
 from lcg.sbom import SbomError
 from lcg.version import __version__
@@ -30,6 +30,10 @@ class PackageRequest(BaseModel):
     sbom: dict[str, Any] = Field(description="CycloneDX-Dokument als JSON.")
     policy: Policy
     decisions: list[Decision] = Field(default_factory=list)
+    curations: list[Curation] = Field(
+        default_factory=list,
+        description="Kuratierte Lizenzangaben, die die SBOM-Angaben überschreiben.",
+    )
     license_aliases: dict[str, list[str]] = Field(
         default_factory=dict,
         description="Kanonische SPDX-ID -> Liste bekannter Schreibweisen.",
@@ -83,6 +87,7 @@ def _build(request: PackageRequest, output_dir: Path | None = None) -> PackResul
             sbom_document=request.sbom,
             policy=request.policy,
             decisions_source=list(request.decisions),
+            curations_source=list(request.curations),
             output_dir=output_dir,
             license_aliases=invert_aliases(request.license_aliases),
         )

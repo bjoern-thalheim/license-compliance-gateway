@@ -14,7 +14,7 @@ from typing import Any
 from jinja2 import Environment, PackageLoader, select_autoescape
 
 from lcg import collect
-from lcg.config import load_decisions, load_policy
+from lcg.config import load_curations, load_decisions, load_policy
 from lcg.evaluate import evaluate
 from lcg.license_name_aliases import load_aliases
 from lcg.models import ComplianceReport, Finding, FindingCode, Policy, ResolvedComponent, Severity
@@ -41,6 +41,7 @@ class PackInputs:
     notices: Path | None = None
     license_aliases: Path | None = None
     source_code: Path | None = None
+    curations: Path | None = None
 
 
 @dataclass(slots=True)
@@ -59,12 +60,14 @@ def build_package(inputs: PackInputs, output_dir: Path) -> PackResult:
     document, sbom_sha256 = load_sbom(inputs.sbom)
     policy = load_policy(inputs.policy)
     decisions = load_decisions(inputs.decisions)
+    curations = load_curations(inputs.curations)
     return _build(
         document=document,
         sbom_bytes=inputs.sbom.read_bytes(),
         sbom_sha256=sbom_sha256,
         policy=policy,
         decisions_source=decisions,
+        curations_source=curations,
         license_texts=inputs.license_texts,
         notices=inputs.notices,
         license_aliases=load_aliases(inputs.license_aliases) if inputs.license_aliases else {},
@@ -79,6 +82,7 @@ def build_package_from_data(
     decisions_source: list[Any],
     output_dir: Path,
     license_aliases: dict[str, str] | None = None,
+    curations_source: list[Any] | None = None,
 ) -> PackResult:
     """Same pipeline for in-memory input (used by the HTTP service)."""
     document = parse_document(sbom_document)
@@ -89,6 +93,7 @@ def build_package_from_data(
         sbom_sha256=hashlib.sha256(sbom_bytes).hexdigest(),
         policy=policy,
         decisions_source=decisions_source,
+        curations_source=curations_source or [],
         license_texts=None,
         notices=None,
         license_aliases=license_aliases or {},
@@ -103,6 +108,7 @@ def _build(
     sbom_sha256: str,
     policy: Policy,
     decisions_source: list[Any],
+    curations_source: list[Any],
     license_texts: Path | None,
     notices: Path | None,
     license_aliases: dict[str, str],
@@ -110,7 +116,7 @@ def _build(
     output_dir: Path,
 ) -> PackResult:
     components = components_of(document)
-    resolved = resolve(components, list(decisions_source), license_aliases)
+    resolved = resolve(components, list(decisions_source), license_aliases, list(curations_source))
     report = evaluate(resolved, policy, sbom_sha256=sbom_sha256, aliases=license_aliases)
 
     texts = _gather_license_texts(resolved, policy, license_texts, report)
@@ -311,6 +317,11 @@ def _enrich(document: dict[str, Any], resolved: list[ResolvedComponent]) -> dict
         properties.append(
             {"name": "lcg:effective-licenses", "value": " AND ".join(item.effective_licenses)}
         )
+        if item.curation is not None:
+            properties.append({"name": "lcg:curation", "value": item.curation.license})
+            properties.append(
+                {"name": "lcg:curation-justification", "value": item.curation.justification}
+            )
         if item.decision is not None:
             properties.append({"name": "lcg:decision", "value": item.decision.chosen})
             if item.decision.rationale:

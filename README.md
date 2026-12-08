@@ -181,6 +181,25 @@ decided_at: 2026-09-23
 Ändert sich die Lizenz upstream, meldet das Tool die Entscheidung als veraltet
 (`decision_stale`); eine Wahl außerhalb des Angebots als `decision_invalid_choice`.
 
+## Kuratierung: fehlende oder falsche Lizenzen korrigieren
+
+Wenn die SBOM für eine Komponente keine oder eine nachweislich falsche
+Lizenz enthält (bei älteren Maven-Artefakten häufig), deklariert eine
+Kuratierungsdatei die recherchierte Lizenz:
+
+```yaml
+# curations.yaml
+- match: pkg:maven/antlr/antlr@2.7.7
+  license: BSD-3-Clause
+  justification: "Maven-POM deklariert BSD; geprüft am 2026-12-07."
+```
+
+Übergabe per `--curations` (Datei oder Verzeichnis, analog `--decisions`).
+Die Kuratierung **ersetzt** die SBOM-Angabe vollständig und gilt dann wie
+eine SBOM-Lizenz: Whitelist-Prüfung, Lizenztext-Einsammlung und Notices
+laufen normal (siehe ADR 0003 und 0004). Deshalb ist die `justification`
+Pflicht — sie landet mit dem Ergebnis in der angereicherten SBOM des Pakets.
+
 ## Copyleft: Quelltext-Artefakte ins Paket
 
 Copyleft-Lizenzen (z. B. GPL-2.0-only) verlangen bei Weitergabe ein

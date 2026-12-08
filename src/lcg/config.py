@@ -8,7 +8,7 @@ from typing import Any
 import yaml
 from pydantic import ValidationError
 
-from lcg.models import Decision, Policy
+from lcg.models import Curation, Decision, Policy
 
 
 class ConfigError(ValueError):
@@ -30,7 +30,7 @@ def load_decisions(path: Path | None) -> list[Decision]:
     files = sorted(_decision_files(path))
     decisions: list[Decision] = []
     for file in files:
-        for entry in _read_decision_entries(file):
+        for entry in _read_entries(file, "decisions"):
             try:
                 decisions.append(Decision.model_validate(entry))
             except ValidationError as exc:
@@ -38,21 +38,35 @@ def load_decisions(path: Path | None) -> list[Decision]:
     return decisions
 
 
-def _decision_files(path: Path) -> list[Path]:
-    if path.is_dir():
-        return [p for p in path.iterdir() if p.suffix in {".yaml", ".yml", ".json"}]
-    return [path]
+def load_curations(path: Path | None) -> list[Curation]:
+    """Load curations from a file or from every ``*.yaml`` in a directory."""
+    if path is None:
+        return []
+    curations: list[Curation] = []
+    for file in sorted(_decision_files(path)):
+        for entry in _read_entries(file, "curations"):
+            try:
+                curations.append(Curation.model_validate(entry))
+            except ValidationError as exc:
+                raise ConfigError(f"invalid curation in {file}: {exc}") from exc
+    return curations
 
 
-def _read_decision_entries(path: Path) -> list[Any]:
+def _read_entries(path: Path, key: str) -> list[Any]:
     data = _read(path)
     if isinstance(data, list):
         return data
     if isinstance(data, dict):
-        entries = data.get("decisions", [data])
+        entries = data.get(key, [data])
         if isinstance(entries, list):
             return entries
-    raise ConfigError(f"{path} must contain a decision, a list of decisions or a 'decisions' key")
+    raise ConfigError(f"{path} must contain an entry, a list of entries or a {key!r} key")
+
+
+def _decision_files(path: Path) -> list[Path]:
+    if path.is_dir():
+        return [p for p in path.iterdir() if p.suffix in {".yaml", ".yml", ".json"}]
+    return [path]
 
 
 def _read(path: Path) -> Any:

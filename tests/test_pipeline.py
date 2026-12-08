@@ -4,8 +4,11 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+from pydantic import ValidationError
+
 from lcg.evaluate import evaluate
-from lcg.models import Component, Decision, FindingCode, LicenseRule, Policy, Severity
+from lcg.models import Component, Curation, Decision, FindingCode, LicenseRule, Policy, Severity
 from lcg.pack import PackInputs, build_package
 from lcg.resolve import resolve
 from lcg.sbom import components_of
@@ -532,6 +535,62 @@ def test_source_artifact_is_owner_readable_in_package(tmp_path: Path) -> None:
     # sie in jedem Fall lesen können, sonst scheitert bereits das Hashing.
     assert packaged.stat().st_mode & 0o400
     assert packaged.read_bytes() == b"x"
+
+
+def test_curation_fills_missing_license(tmp_path: Path) -> None:
+    component = Component(
+        name="antlr", version="2.7.7", purl="pkg:maven/antlr/antlr@2.7.7", license_expression=""
+    )
+    curations = [
+        Curation(match="pkg:maven/antlr/antlr@2.7.7", license="BSD-3-Clause", justification="POM")
+    ]
+    resolved = resolve([component], [], curations=curations)
+    assert resolved[0].effective_licenses == ["BSD-3-Clause"]
+    assert resolved[0].curation is not None
+    assert resolved[0].normalized_expression == "BSD-3-Clause"
+
+
+def test_curation_overrides_wrong_sbom_license(tmp_path: Path) -> None:
+    component = Component(
+        name="hdr",
+        version="2.2.2",
+        license_expression="BSD-2-Clause AND CC0-1.0",
+    )
+    curations = [Curation(match="hdr", license="BSD-2-Clause", justification="LICENSE.txt")]
+    resolved = resolve([component], [], curations=curations)
+    assert resolved[0].effective_licenses == ["BSD-2-Clause"]
+
+
+def test_curation_requires_justification() -> None:
+    with pytest.raises(ValidationError):
+        Curation(match="x", license="MIT", justification="")
+
+
+def test_curation_rejects_blank_license() -> None:
+    with pytest.raises(ValidationError):
+        Curation(match="x", license="", justification="j")
+    with pytest.raises(ValidationError):
+        Curation(match="x", license="  ", justification="j")
+
+
+def test_most_specific_curation_wins() -> None:
+    component = Component(
+        name="antlr", version="2.7.7", purl="pkg:maven/antlr/antlr@2.7.7", license_expression=""
+    )
+    curations = [
+        Curation(match="antlr", license="MIT", justification="grob"),
+        Curation(match="antlr@2.7.7", license="BSD-3-Clause", justification="genau"),
+    ]
+    resolved = resolve([component], [], curations=curations)
+    assert resolved[0].effective_licenses == ["BSD-3-Clause"]
+
+
+def test_uncurated_component_keeps_sbom_license() -> None:
+    component = Component(name="x", version="1", license_expression="MIT")
+    curations = [Curation(match="other", license="Apache-2.0", justification="j")]
+    resolved = resolve([component], [], curations=curations)
+    assert resolved[0].effective_licenses == ["MIT"]
+    assert resolved[0].curation is None
 
 
 def test_build_package_writes_all_artifacts(

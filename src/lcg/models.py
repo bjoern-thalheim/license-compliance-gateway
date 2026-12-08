@@ -13,8 +13,9 @@ from __future__ import annotations
 
 from datetime import date
 from enum import StrEnum
+from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 
 class Severity(StrEnum):
@@ -151,6 +152,26 @@ class Decision(BaseModel):
         return ComponentRule(match=self.component).matches(component)
 
 
+NonBlankStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class Curation(BaseModel):
+    """A corrected or missing license, declared per component.
+
+    Curations override whatever the SBOM declares — including a wrong
+    license — which is why every entry must carry a ``justification``
+    naming the evidence the correction is based on.
+    """
+
+    match: str
+    """purl, ``name@version``, name, or a ``*``-suffixed prefix."""
+    license: NonBlankStr
+    justification: NonBlankStr
+
+    def matches(self, component: Component) -> bool:
+        return ComponentRule(match=self.match).matches(component)
+
+
 class ResolvedComponent(BaseModel):
     """A component after license normalization and decision resolution."""
 
@@ -163,6 +184,8 @@ class ResolvedComponent(BaseModel):
     ``AND`` expressions keep every license, ``OR`` expressions keep the chosen one.
     """
     decision: Decision | None = None
+    curation: Curation | None = None
+    """Curation that supplied or corrected the license expression, if any."""
     needs_decision: bool = False
 
 
