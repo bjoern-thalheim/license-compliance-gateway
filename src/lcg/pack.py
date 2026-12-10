@@ -326,10 +326,13 @@ def _enrich(document: dict[str, Any], resolved: list[ResolvedComponent]) -> dict
             {"name": "lcg:effective-licenses", "value": " AND ".join(item.effective_licenses)}
         )
         if item.ignore_rule is not None:
-            properties.append({"name": "lcg:ignored", "value": item.ignore_rule.match})
-            properties.append(
-                {"name": "lcg:ignore-justification", "value": item.ignore_rule.justification}
+            rule = item.ignore_rule
+            criteria = " ".join(
+                part for part in (rule.match, f"license:{rule.license}" if rule.license else "")
+                if part
             )
+            properties.append({"name": "lcg:ignored", "value": criteria})
+            properties.append({"name": "lcg:ignore-justification", "value": rule.justification})
         if item.curation is not None:
             properties.append({"name": "lcg:curation", "value": item.curation.license})
             properties.append(
