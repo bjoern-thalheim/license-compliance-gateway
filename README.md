@@ -212,8 +212,16 @@ ausgeschlossen werden — ohne sie freizugeben:
 ```yaml
 ignored_components:
   - match: "pkg:rpm/redhat/*"
-    justification: "GPL-RPMs erfordern Einzelfallentscheidungen; Prüfung separat."
+    license: "GPL-*"
+    justification: "GPL-RPMs erfordern Einzelfall-Attribution; Prüfung separat."
 ```
+
+Das Matching ist namens- (PURL/`name@version`/Name mit Trailing-`*`) und
+lizenzbasiert (`license` als Glob über die SPDX-IDs, `*` matcht beliebige
+Teilstrings — `GPL-*` für die GPL-Familie, `*GPL*` inklusive LGPL); beide
+Kriterien sind UND-verknüpft, eines genügt. Lizenz-Kriterien wirken auf
+normalisierte SPDX-IDs — ein unparsebarer Ausdruck ist nur über `match`
+erreichbar.
 
 Ignorierte Komponenten erzeugen keine Befunde und verlangen keine
 Lizenztexte oder Attributionen, bleiben aber im Komponentenbestand sichtbar.

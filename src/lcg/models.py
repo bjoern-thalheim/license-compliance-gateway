@@ -11,11 +11,12 @@ and produces one :class:`ComplianceReport`.
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from enum import StrEnum
 from typing import Annotated
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 
 class Severity(StrEnum):
@@ -167,14 +168,38 @@ class IgnoredComponentRule(BaseModel):
     Ignoring is not an approval: the components stay in the inventory, are
     documented in the report and can be reactivated simply by removing the
     rule — which is why every rule must carry a ``justification``.
+
+    Two optional criteria combine with AND; at least one must be set:
+
+    * ``match``   — purl, ``name@version``, name, or a ``*``-suffixed prefix
+    * ``license`` — glob over the component's license ids, case-insensitive,
+      ``*`` matching any substring (``GPL-*`` covers every GPL-2/3 variant)
     """
 
-    match: str
-    """purl, ``name@version``, name, or a ``*``-suffixed prefix."""
+    match: str = ""
+    license: str = ""
     justification: NonBlankStr
 
-    def matches(self, component: Component) -> bool:
-        return ComponentRule(match=self.match).matches(component)
+    @model_validator(mode="after")
+    def _at_least_one_criterion(self) -> IgnoredComponentRule:
+        if not self.match.strip() and not self.license.strip():
+            raise ValueError("an ignore rule needs a match or a license criterion")
+        return self
+
+    def matches(self, component: Component, license_ids: list[str] | None = None) -> bool:
+        if self.match.strip() and not ComponentRule(match=self.match).matches(component):
+            return False
+        if self.license.strip():
+            ids = license_ids or []
+            if not any(license_glob_matches(self.license, license_id) for license_id in ids):
+                return False
+        return True
+
+
+def license_glob_matches(pattern: str, license_id: str) -> bool:
+    """Glob match where ``*`` matches any substring, case-insensitive."""
+    regex = "^" + ".*".join(re.escape(part) for part in pattern.split("*")) + "$"
+    return re.match(regex, license_id, re.IGNORECASE) is not None
 
 
 class Curation(BaseModel):
@@ -233,6 +258,7 @@ class IgnoreApplication(BaseModel):
     """How one ignore rule applied: the rule and every library it excluded."""
 
     match: str
+    license: str = ""
     justification: str
     libraries: list[IgnoredLibrary] = Field(default_factory=list)
 

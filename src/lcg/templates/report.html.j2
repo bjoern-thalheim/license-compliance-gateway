@@ -57,7 +57,7 @@
   <tr><th>Ignorier-Regel-Definition</th><th>Ignorier-Regel-Justification</th><th>Alle durch die Regel ignorierten Libraries</th></tr>
   {% for application in report.ignored %}
   <tr>
-    <td><code>{{ application.match }}</code></td>
+    <td><code>{{ application.match }}</code>{% if application.license %}<br>Lizenz: <code>{{ application.license }}</code>{% endif %}</td>
     <td>{{ application.justification }}</td>
     <td>
       {% if application.libraries %}

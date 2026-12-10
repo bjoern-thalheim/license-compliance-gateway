@@ -23,6 +23,15 @@ Das LCG unterstützt explizite Ignorierregeln (`ignored_components` in der
 Policy), um solche Komponenten vorübergehend aus der Compliance-Bewertung
 auszuschließen.
 
+Die Regeln matchen über zwei frei kombinierbare Kriterien (UND-verknüpft,
+mindestens eines Pflicht): `match` auf Name/PURL/`name@version` mit
+Trailing-`*`-Prefix und `license` als Glob über die Lizenz-IDs der
+Komponente (`*` matcht beliebige Teilstrings, Groß-/Kleinschreibung
+irrelevant — `GPL-*` erfasst die ganze GPL-Familie, `*GPL*` auch LGPL).
+Lizenz-Kriterien wirken auf die normalisierten SPDX-IDs; ein
+unparsebarer Ausdruck liefert keine Lizenz-Kandidaten und kann daher
+nur über `match` ignoriert werden.
+
 Die Regeln müssen begründet (`justification` ist Pflicht) und im Report
 transparent dargestellt werden: Der HTML-Report erhält einen eigenen
 Abschnitt „Ignorierte Libraries", der pro Regel den `match`-Ausdruck, die

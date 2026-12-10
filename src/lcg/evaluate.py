@@ -27,6 +27,11 @@ def evaluate(
     findings: list[Finding] = []
     for item in resolved:
         findings.extend(_check_component(item, policy, aliases))
+    # Ignoring has the last word on decision debt: a deferred library must not
+    # keep its decision demand in the report or the decisions document.
+    for item in resolved:
+        if item.ignore_rule is not None:
+            item.needs_decision = False
     return ComplianceReport(
         policy_name=policy.name,
         policy_version=policy.version,
@@ -58,14 +63,33 @@ def _ignore_applications(
                 purl=item.component.purl,
             )
             for item in resolved
-            if item.ignore_rule is not None and rule.matches(item.component)
+            if item.ignore_rule is not None
+            and rule.matches(item.component, _license_candidates(item))
         ]
         applications.append(
             IgnoreApplication(
-                match=rule.match, justification=rule.justification, libraries=libraries
+                match=rule.match,
+                license=rule.license,
+                justification=rule.justification,
+                libraries=libraries,
             )
         )
     return applications
+
+
+def _license_candidates(item: ResolvedComponent) -> list[str]:
+    """License ids a license-criterion may match: the effective licenses plus
+    every id of the normalized expression (an unparseable expression yields
+    no license candidates, so license criteria cannot match it)."""
+    ids = list(item.effective_licenses)
+    if item.normalized_expression:
+        try:
+            for license_id in licenses.license_ids(item.normalized_expression):
+                if license_id not in ids:
+                    ids.append(license_id)
+        except licenses.LicenseExpressionError:
+            pass
+    return ids
 
 
 def _check_component(
@@ -90,12 +114,18 @@ def _check_component(
     if allowance is not None:
         return []
 
-    ignore = next((r for r in policy.ignored_components if r.matches(component)), None)
+    license_ids = _license_candidates(item)
+    ignore = next(
+        (r for r in policy.ignored_components if r.matches(component, license_ids)),
+        None,
+    )
     if ignore is not None:
         # Deferred, not approved: no findings at all, but the rule stays
         # visible on the item so the report and the enriched SBOM can
-        # document the exclusion.
+        # document the exclusion. A pending decision request is part of the
+        # evaluation and leaves with it.
         item.ignore_rule = ignore
+        item.needs_decision = False
         return []
 
     findings = _check_expression(item, policy)

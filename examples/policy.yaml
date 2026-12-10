@@ -32,7 +32,10 @@ denied_components: []
 # ohne sie freizugeben. Keine Freigabe — nur eine dokumentierte Zurückstellung.
 ignored_components: []
 #  - match: "pkg:rpm/redhat/*"
+#    license: "GPL-*"
 #    justification: "GPL-RPMs erfordern Einzelfallentscheidungen; werden separat geprüft."
+# match und license sind UND-verknüpft, eines von beiden genügt; license ist
+# ein Glob über die SPDX-IDs (*GPL* erfasst auch LGPL).
 
 require_license_texts: true
 require_attributions: true
