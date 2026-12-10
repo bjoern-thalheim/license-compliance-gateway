@@ -11,7 +11,6 @@ and produces one :class:`ComplianceReport`.
 
 from __future__ import annotations
 
-import re
 from datetime import date
 from enum import StrEnum
 from typing import Annotated
@@ -197,9 +196,34 @@ class IgnoredComponentRule(BaseModel):
 
 
 def license_glob_matches(pattern: str, license_id: str) -> bool:
-    """Glob match where ``*`` matches any substring, case-insensitive."""
-    regex = "^" + ".*".join(re.escape(part) for part in pattern.split("*")) + "$"
-    return re.match(regex, license_id, re.IGNORECASE) is not None
+    """Glob match where ``*`` matches any substring, case-insensitive.
+
+    Iterative star matching instead of a regex: the policy can be
+    caller-supplied through the HTTP API, and nested ``.*`` backtracking
+    would be a CPU-exhaustion vector.
+    """
+    glob = pattern.lower()
+    text = license_id.lower()
+    pi = si = 0
+    star = -1
+    star_pos = 0
+    while si < len(text):
+        if pi < len(glob) and glob[pi] == text[si]:
+            pi += 1
+            si += 1
+        elif pi < len(glob) and glob[pi] == "*":
+            star = pi
+            star_pos = si
+            pi += 1
+        elif star != -1:
+            pi = star + 1
+            star_pos += 1
+            si = star_pos
+        else:
+            return False
+    while pi < len(glob) and glob[pi] == "*":
+        pi += 1
+    return pi == len(glob)
 
 
 class Curation(BaseModel):

@@ -1117,3 +1117,129 @@ def test_justification_is_html_escaped_in_report(tmp_path: Path) -> None:
     html = (result.output_dir / "compliance-report.html").read_text("utf-8")
     assert "<script>alert(1)</script>" not in html
     assert "&lt;script&gt;" in html
+
+
+def test_license_glob_matcher() -> None:
+    from lcg.models import license_glob_matches
+
+    assert license_glob_matches("GPL-*", "GPL-2.0-only")
+    assert license_glob_matches("GPL-*", "GPL-3.0-or-later")
+    assert not license_glob_matches("GPL-*", "LGPL-2.1-only")
+    assert license_glob_matches("*GPL*", "LGPL-2.1-only")
+    assert license_glob_matches("*", "anything")
+    assert license_glob_matches("gpl-2.0-only", "GPL-2.0-only")
+    assert license_glob_matches("MIT", "MIT")
+    assert not license_glob_matches("MIT", "MIT-0")
+    assert license_glob_matches("Apache*2.0", "Apache-2.0")
+    assert not license_glob_matches("", "MIT")
+    # Pathological many-star patterns terminate quickly instead of
+    # backtracking exponentially.
+    assert license_glob_matches("*a*a*a*a*a*b", "a" * 40) is False
+    assert license_glob_matches("*a*a*a*a*a*", "a" * 40) is True
+
+
+def test_obsolete_decision_choice_does_not_trigger_license_ignore(tmp_path: Path) -> None:
+    """Upstream dropped GPL from the choice; the saved GPL decision must not
+    defer the component — the invalid choice has to surface."""
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "dual-lib",
+                "version": "1.0",
+                "purl": "pkg:pypi/dual-lib@1.0",
+                "licenses": [{"expression": "MIT OR CDDL-1.1"}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    decisions = tmp_path / "decisions"
+    decisions.mkdir()
+    (decisions / "d.yaml").write_text(
+        "component: pkg:pypi/dual-lib@1.0\nchosen: GPL-2.0-only\n",
+        encoding="utf-8",
+    )
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\nversion: '1'\nallowed_licenses: []\n"
+        "ignored_components:\n"
+        "  - license: GPL-*\n"
+        "    justification: GPL zurückgestellt.\n"
+        "require_license_texts: false\n",
+        encoding="utf-8",
+    )
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, decisions=decisions), tmp_path / "compliance"
+    )
+    assert result.report.components[0].ignore_rule is None
+    assert FindingCode.DECISION_INVALID_CHOICE in {f.code for f in result.report.findings}
+
+
+def test_with_exception_is_no_license_candidate(tmp_path: Path) -> None:
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "classpath-lib",
+                "version": "1.0",
+                "purl": "pkg:maven/acme/classpath-lib@1.0",
+                "licenses": [{"expression": "GPL-2.0-only WITH Classpath-exception-2.0"}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\nversion: '1'\nallowed_licenses: []\n"
+        "ignored_components:\n"
+        "  - license: Classpath-*\n"
+        "    justification: Ausnahmen sind keine Lizenzen.\n"
+        "  - license: GPL-*\n"
+        "    justification: GPL zurückgestellt.\n"
+        "require_license_texts: false\n",
+        encoding="utf-8",
+    )
+    result = build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    item = result.report.components[0]
+    assert item.ignore_rule is not None  # matched by GPL-*, not by Classpath-*
+    assert item.ignore_rule.license == "GPL-*"
+    assert result.report.ignored[0].libraries == []  # Classpath-* hits nothing
+
+
+def test_enriched_sbom_shows_license_criterion(tmp_path: Path) -> None:
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "lgpl-lib",
+                "version": "1.0",
+                "purl": "pkg:maven/acme/lgpl-lib@1.0",
+                "licenses": [{"license": {"id": "LGPL-2.1-only"}}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\nversion: '1'\nallowed_licenses: []\n"
+        "ignored_components:\n"
+        "  - license: '*GPL*'\n"
+        "    justification: Lizenzbasiert zurückgestellt.\n"
+        "require_license_texts: false\n",
+        encoding="utf-8",
+    )
+    result = build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    enriched = json.loads((result.output_dir / "sbom.enriched.cdx.json").read_text("utf-8"))
+    entry = next(c for c in enriched["components"] if c["name"] == "lgpl-lib")
+    ignored_prop = next(p for p in entry["properties"] if p["name"] == "lcg:ignored")
+    assert ignored_prop["value"]  # never empty for a license-only rule
+    assert "license:*GPL*" in ignored_prop["value"]
