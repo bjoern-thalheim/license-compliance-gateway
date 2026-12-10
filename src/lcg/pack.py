@@ -24,7 +24,9 @@ from lcg.version import __version__
 
 _ENV = Environment(
     loader=PackageLoader("lcg", "templates"),
-    autoescape=select_autoescape(["html"]),
+    # The templates are named *.html.j2 / *.md.j2 — "html" alone never
+    # matches them, so without "html.j2" here nothing was ever escaped.
+    autoescape=select_autoescape(["html", "html.j2"]),
     trim_blocks=True,
     lstrip_blocks=True,
 )
