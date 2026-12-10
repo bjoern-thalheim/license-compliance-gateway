@@ -328,7 +328,8 @@ def _enrich(document: dict[str, Any], resolved: list[ResolvedComponent]) -> dict
         if item.ignore_rule is not None:
             rule = item.ignore_rule
             criteria = " ".join(
-                part for part in (rule.match, f"license:{rule.license}" if rule.license else "")
+                part
+                for part in (rule.match, f"license:{rule.license}" if rule.license else "")
                 if part
             )
             properties.append({"name": "lcg:ignored", "value": criteria})
