@@ -1129,6 +1129,8 @@ def test_license_glob_matcher() -> None:
     assert license_glob_matches("*", "anything")
     assert license_glob_matches("gpl-2.0-only", "GPL-2.0-only")
     assert license_glob_matches("MIT", "MIT")
+    # casefold also unifies the two Greek sigma forms (final/medial).
+    assert license_glob_matches("*ΧΡΉΣ*", "Άδεια χρήσης")
     assert not license_glob_matches("MIT", "MIT-0")
     assert license_glob_matches("Apache*2.0", "Apache-2.0")
     assert not license_glob_matches("", "MIT")

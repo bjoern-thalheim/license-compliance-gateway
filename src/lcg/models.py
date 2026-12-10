@@ -202,8 +202,8 @@ def license_glob_matches(pattern: str, license_id: str) -> bool:
     caller-supplied through the HTTP API, and nested ``.*`` backtracking
     would be a CPU-exhaustion vector.
     """
-    glob = pattern.lower()
-    text = license_id.lower()
+    glob = pattern.casefold()
+    text = license_id.casefold()
     pi = si = 0
     star = -1
     star_pos = 0
