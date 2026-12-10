@@ -78,18 +78,21 @@ def _ignore_applications(
 
 
 def _license_candidates(item: ResolvedComponent) -> list[str]:
-    """License ids a license-criterion may match: the effective licenses plus
-    every id of the normalized expression (an unparseable expression yields
-    no license candidates, so license criteria cannot match it)."""
-    ids = list(item.effective_licenses)
-    if item.normalized_expression:
-        try:
-            for license_id in licenses.license_ids(item.normalized_expression):
-                if license_id not in ids:
-                    ids.append(license_id)
-        except licenses.LicenseExpressionError:
-            pass
-    return ids
+    """License ids a license criterion may match: every license id the
+    component is actually offered under — the normalized expression's ids,
+    exceptions excluded.
+
+    Deliberately not the effective licenses: a decision's chosen license
+    that upstream no longer offers is obsolete and must not defer the
+    validation that would flag exactly that. An unparseable expression
+    yields no candidates, so license criteria cannot match it.
+    """
+    if not item.normalized_expression:
+        return []
+    try:
+        return licenses.license_only_ids(item.normalized_expression)
+    except licenses.LicenseExpressionError:
+        return []
 
 
 def _check_component(
