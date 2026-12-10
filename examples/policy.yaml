@@ -28,5 +28,11 @@ allowed_components: []
 
 denied_components: []
 
+# Ignorierregeln: Komponenten vorübergehend aus der Bewertung ausschließen,
+# ohne sie freizugeben. Keine Freigabe — nur eine dokumentierte Zurückstellung.
+ignored_components: []
+#  - match: "pkg:rpm/redhat/*"
+#    justification: "GPL-RPMs erfordern Einzelfallentscheidungen; werden separat geprüft."
+
 require_license_texts: true
 require_attributions: true

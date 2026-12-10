@@ -118,6 +118,12 @@ class Policy(BaseModel):
     allowed_components: list[ComponentRule] = Field(default_factory=list)
     """Exceptions: these components pass even if their license does not."""
     denied_components: list[ComponentRule] = Field(default_factory=list)
+    ignored_components: list[IgnoredComponentRule] = Field(default_factory=list)
+    """Components excluded from the evaluation without being approved.
+
+    Precedence: a component matched by ``denied_components`` or
+    ``allowed_components`` is never ignored — the explicit veto and the
+    documented approval both outrank the deferral."""
     require_license_texts: bool = True
     require_attributions: bool = False
 
@@ -155,6 +161,22 @@ class Decision(BaseModel):
 NonBlankStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
+class IgnoredComponentRule(BaseModel):
+    """Excludes matching components from the compliance evaluation.
+
+    Ignoring is not an approval: the components stay in the inventory, are
+    documented in the report and can be reactivated simply by removing the
+    rule — which is why every rule must carry a ``justification``.
+    """
+
+    match: str
+    """purl, ``name@version``, name, or a ``*``-suffixed prefix."""
+    justification: NonBlankStr
+
+    def matches(self, component: Component) -> bool:
+        return ComponentRule(match=self.match).matches(component)
+
+
 class Curation(BaseModel):
     """A corrected or missing license, declared per component.
 
@@ -187,6 +209,8 @@ class ResolvedComponent(BaseModel):
     curation: Curation | None = None
     """Curation that supplied or corrected the license expression, if any."""
     needs_decision: bool = False
+    ignore_rule: IgnoredComponentRule | None = None
+    """Rule that excluded the component from the evaluation, if any."""
 
 
 class Finding(BaseModel):
@@ -195,6 +219,22 @@ class Finding(BaseModel):
     component: str = ""
     message: str
     hint: str = ""
+
+
+class IgnoredLibrary(BaseModel):
+    """One library excluded from the evaluation by an ignore rule."""
+
+    name: str
+    version: str = ""
+    purl: str = ""
+
+
+class IgnoreApplication(BaseModel):
+    """How one ignore rule applied: the rule and every library it excluded."""
+
+    match: str
+    justification: str
+    libraries: list[IgnoredLibrary] = Field(default_factory=list)
 
 
 class ComplianceReport(BaseModel):
@@ -207,6 +247,8 @@ class ComplianceReport(BaseModel):
     sbom_sha256: str
     components: list[ResolvedComponent]
     findings: list[Finding]
+    ignored: list[IgnoreApplication] = Field(default_factory=list)
+    """One entry per configured ignore rule, including rules without hits."""
 
     @property
     def errors(self) -> list[Finding]:

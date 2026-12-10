@@ -9,6 +9,8 @@ from lcg.models import (
     ComplianceReport,
     Finding,
     FindingCode,
+    IgnoreApplication,
+    IgnoredLibrary,
     Policy,
     ResolvedComponent,
     Severity,
@@ -33,7 +35,37 @@ def evaluate(
         sbom_sha256=sbom_sha256,
         components=resolved,
         findings=findings,
+        ignored=_ignore_applications(resolved, policy),
     )
+
+
+def _ignore_applications(
+    resolved: list[ResolvedComponent], policy: Policy
+) -> list[IgnoreApplication]:
+    """One entry per configured ignore rule, even when it hits nothing.
+
+    Only effectively excluded libraries are listed: a component matched by
+    the denylist or the component whitelist is never ignored, so it does
+    not appear here either. A library matched by several ignore rules shows
+    up in each of them — it is still excluded only once.
+    """
+    applications: list[IgnoreApplication] = []
+    for rule in policy.ignored_components:
+        libraries = [
+            IgnoredLibrary(
+                name=item.component.name,
+                version=item.component.version,
+                purl=item.component.purl,
+            )
+            for item in resolved
+            if item.ignore_rule is not None and rule.matches(item.component)
+        ]
+        applications.append(
+            IgnoreApplication(
+                match=rule.match, justification=rule.justification, libraries=libraries
+            )
+        )
+    return applications
 
 
 def _check_component(
@@ -56,6 +88,14 @@ def _check_component(
 
     allowance = next((r for r in policy.allowed_components if r.matches(component)), None)
     if allowance is not None:
+        return []
+
+    ignore = next((r for r in policy.ignored_components if r.matches(component)), None)
+    if ignore is not None:
+        # Deferred, not approved: no findings at all, but the rule stays
+        # visible on the item so the report and the enriched SBOM can
+        # document the exclusion.
+        item.ignore_rule = ignore
         return []
 
     findings = _check_expression(item, policy)
