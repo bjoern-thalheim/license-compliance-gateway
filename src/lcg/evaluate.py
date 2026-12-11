@@ -9,6 +9,8 @@ from lcg.models import (
     ComplianceReport,
     Finding,
     FindingCode,
+    IgnoreApplication,
+    IgnoredLibrary,
     Policy,
     ResolvedComponent,
     Severity,
@@ -25,6 +27,11 @@ def evaluate(
     findings: list[Finding] = []
     for item in resolved:
         findings.extend(_check_component(item, policy, aliases))
+    # Ignoring has the last word on decision debt: a deferred library must not
+    # keep its decision demand in the report or the decisions document.
+    for item in resolved:
+        if item.ignore_rule is not None:
+            item.needs_decision = False
     return ComplianceReport(
         policy_name=policy.name,
         policy_version=policy.version,
@@ -33,7 +40,59 @@ def evaluate(
         sbom_sha256=sbom_sha256,
         components=resolved,
         findings=findings,
+        ignored=_ignore_applications(resolved, policy),
     )
+
+
+def _ignore_applications(
+    resolved: list[ResolvedComponent], policy: Policy
+) -> list[IgnoreApplication]:
+    """One entry per configured ignore rule, even when it hits nothing.
+
+    Only effectively excluded libraries are listed: a component matched by
+    the denylist or the component whitelist is never ignored, so it does
+    not appear here either. A library matched by several ignore rules shows
+    up in each of them — it is still excluded only once.
+    """
+    applications: list[IgnoreApplication] = []
+    for rule in policy.ignored_components:
+        libraries = [
+            IgnoredLibrary(
+                name=item.component.name,
+                version=item.component.version,
+                purl=item.component.purl,
+            )
+            for item in resolved
+            if item.ignore_rule is not None
+            and rule.matches(item.component, _license_candidates(item))
+        ]
+        applications.append(
+            IgnoreApplication(
+                match=rule.match,
+                license=rule.license,
+                justification=rule.justification,
+                libraries=libraries,
+            )
+        )
+    return applications
+
+
+def _license_candidates(item: ResolvedComponent) -> list[str]:
+    """License ids a license criterion may match: every license id the
+    component is actually offered under — the normalized expression's ids,
+    exceptions excluded.
+
+    Deliberately not the effective licenses: a decision's chosen license
+    that upstream no longer offers is obsolete and must not defer the
+    validation that would flag exactly that. An unparseable expression
+    yields no candidates, so license criteria cannot match it.
+    """
+    if not item.normalized_expression:
+        return []
+    try:
+        return licenses.license_only_ids(item.normalized_expression)
+    except licenses.LicenseExpressionError:
+        return []
 
 
 def _check_component(
@@ -56,6 +115,20 @@ def _check_component(
 
     allowance = next((r for r in policy.allowed_components if r.matches(component)), None)
     if allowance is not None:
+        return []
+
+    license_ids = _license_candidates(item)
+    ignore = next(
+        (r for r in policy.ignored_components if r.matches(component, license_ids)),
+        None,
+    )
+    if ignore is not None:
+        # Deferred, not approved: no findings at all, but the rule stays
+        # visible on the item so the report and the enriched SBOM can
+        # document the exclusion. A pending decision request is part of the
+        # evaluation and leaves with it.
+        item.ignore_rule = ignore
+        item.needs_decision = False
         return []
 
     findings = _check_expression(item, policy)

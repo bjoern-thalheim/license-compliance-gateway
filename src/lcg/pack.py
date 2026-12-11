@@ -24,7 +24,9 @@ from lcg.version import __version__
 
 _ENV = Environment(
     loader=PackageLoader("lcg", "templates"),
-    autoescape=select_autoescape(["html"]),
+    # The templates are named *.html.j2 / *.md.j2 — "html" alone never
+    # matches them, so without "html.j2" here nothing was ever escaped.
+    autoescape=select_autoescape(["html", "html.j2"]),
     trim_blocks=True,
     lstrip_blocks=True,
 )
@@ -251,6 +253,10 @@ def _gather_license_texts(
 ) -> dict[str, str]:
     texts: dict[str, str] = {}
     for item in resolved:
+        if item.ignore_rule is not None:
+            # Deferred components are out of the evaluation entirely: no
+            # license text is collected for them, and none is required.
+            continue
         for license_id in item.effective_licenses:
             rule = policy.license_rule(license_id)
             if rule is not None and not rule.requires_license_text:
@@ -279,6 +285,8 @@ def _gather_attributions(
 ) -> dict[str, str]:
     attributions: dict[str, str] = {}
     for item in resolved:
+        if item.ignore_rule is not None:
+            continue
         attribution = collect.find_attribution(item, notices_dir)
         if attribution:
             attributions[item.component.key] = attribution
@@ -317,6 +325,15 @@ def _enrich(document: dict[str, Any], resolved: list[ResolvedComponent]) -> dict
         properties.append(
             {"name": "lcg:effective-licenses", "value": " AND ".join(item.effective_licenses)}
         )
+        if item.ignore_rule is not None:
+            rule = item.ignore_rule
+            criteria = " ".join(
+                part
+                for part in (rule.match, f"license:{rule.license}" if rule.license else "")
+                if part
+            )
+            properties.append({"name": "lcg:ignored", "value": criteria})
+            properties.append({"name": "lcg:ignore-justification", "value": rule.justification})
         if item.curation is not None:
             properties.append({"name": "lcg:curation", "value": item.curation.license})
             properties.append(

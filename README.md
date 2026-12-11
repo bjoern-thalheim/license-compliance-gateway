@@ -157,6 +157,9 @@ allowed_components:                   # Ausnahmen (Prefix mit * möglich)
   - match: pkg:npm/@acme/*
     note: "Interner Code"
 denied_components: []
+ignored_components:                  # Zurückstellung ohne Freigabe (ADRs 0006/0007)
+  - match: "pkg:rpm/redhat/*"
+    justification: "Begründung Pflicht; erscheint im Report"
 require_license_texts: true
 require_attributions: true
 ```
@@ -199,6 +202,33 @@ Die Kuratierung **ersetzt** die SBOM-Angabe vollständig und gilt dann wie
 eine SBOM-Lizenz: Whitelist-Prüfung, Lizenztext-Einsammlung und Notices
 laufen normal (siehe ADR 0003 und 0004). Deshalb ist die `justification`
 Pflicht — sie landet mit dem Ergebnis in der angereicherten SBOM des Pakets.
+
+## Ignorierregeln: ungeklärte Komponenten zurückstellen
+
+Komponenten, deren Klärung aufwendig ist (z. B. GPL-RPMs mit
+Attribution-Einzelfällen), können vorübergehend aus der Bewertung
+ausgeschlossen werden — ohne sie freizugeben:
+
+```yaml
+ignored_components:
+  - match: "pkg:rpm/redhat/*"
+    license: "GPL-*"
+    justification: "GPL-RPMs erfordern Einzelfall-Attribution; Prüfung separat."
+```
+
+Das Matching ist namens- (PURL/`name@version`/Name mit Trailing-`*`) und
+lizenzbasiert (`license` als Glob über die SPDX-IDs, `*` matcht beliebige
+Teilstrings — `GPL-*` für die GPL-Familie, `*GPL*` inklusive LGPL); beide
+Kriterien sind UND-verknüpft, eines genügt. Lizenz-Kriterien wirken auf
+normalisierte SPDX-IDs — ein unparsebarer Ausdruck ist nur über `match`
+erreichbar.
+
+Ignorierte Komponenten erzeugen keine Befunde und verlangen keine
+Lizenztexte oder Attributionen, bleiben aber im Komponentenbestand sichtbar.
+Der HTML-Report dokumentiert jede Regel mit Begründung und allen betroffenen
+Libraries in einem eigenen Abschnitt „Ignorierte Libraries" — auch Regeln
+ohne Treffer. Vorrang: `denied_components` und `allowed_components`
+schlagen die Ignorierregel (siehe ADR 0006 und 0007).
 
 ## Copyleft: Quelltext-Artefakte ins Paket
 

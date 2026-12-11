@@ -68,6 +68,20 @@ def license_ids(expression: str, aliases: dict[str, str] | None = None) -> list[
     return [str(symbol) for symbol in _LICENSING.license_symbols(parsed, unique=True)]
 
 
+def license_only_ids(expression: str, aliases: dict[str, str] | None = None) -> list[str]:
+    """License ids of ``expression`` without exception symbols.
+
+    A ``WITH`` exception modifies its license but is no license itself, so
+    it must not be a candidate for license-based matching.
+    """
+    parsed = _LICENSING.parse(normalize(expression, aliases), simple=False)
+    return [
+        str(symbol)
+        for symbol in _LICENSING.license_symbols(parsed, unique=True)
+        if not getattr(symbol, "is_exception", False)
+    ]
+
+
 def is_choice(expression: str, aliases: dict[str, str] | None = None) -> bool:
     """True when the expression offers a choice (``OR``) somewhere."""
     parsed = _LICENSING.parse(normalize(expression, aliases), simple=False)

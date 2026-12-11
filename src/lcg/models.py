@@ -15,7 +15,7 @@ from datetime import date
 from enum import StrEnum
 from typing import Annotated
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 
 class Severity(StrEnum):
@@ -118,6 +118,12 @@ class Policy(BaseModel):
     allowed_components: list[ComponentRule] = Field(default_factory=list)
     """Exceptions: these components pass even if their license does not."""
     denied_components: list[ComponentRule] = Field(default_factory=list)
+    ignored_components: list[IgnoredComponentRule] = Field(default_factory=list)
+    """Components excluded from the evaluation without being approved.
+
+    Precedence: a component matched by ``denied_components`` or
+    ``allowed_components`` is never ignored — the explicit veto and the
+    documented approval both outrank the deferral."""
     require_license_texts: bool = True
     require_attributions: bool = False
 
@@ -155,6 +161,71 @@ class Decision(BaseModel):
 NonBlankStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
+class IgnoredComponentRule(BaseModel):
+    """Excludes matching components from the compliance evaluation.
+
+    Ignoring is not an approval: the components stay in the inventory, are
+    documented in the report and can be reactivated simply by removing the
+    rule — which is why every rule must carry a ``justification``.
+
+    Two optional criteria combine with AND; at least one must be set:
+
+    * ``match``   — purl, ``name@version``, name, or a ``*``-suffixed prefix
+    * ``license`` — glob over the component's license ids, case-insensitive,
+      ``*`` matching any substring (``GPL-*`` covers every GPL-2/3 variant)
+    """
+
+    match: str = ""
+    license: str = ""
+    justification: NonBlankStr
+
+    @model_validator(mode="after")
+    def _at_least_one_criterion(self) -> IgnoredComponentRule:
+        if not self.match.strip() and not self.license.strip():
+            raise ValueError("an ignore rule needs a match or a license criterion")
+        return self
+
+    def matches(self, component: Component, license_ids: list[str] | None = None) -> bool:
+        if self.match.strip() and not ComponentRule(match=self.match).matches(component):
+            return False
+        if self.license.strip():
+            ids = license_ids or []
+            if not any(license_glob_matches(self.license, license_id) for license_id in ids):
+                return False
+        return True
+
+
+def license_glob_matches(pattern: str, license_id: str) -> bool:
+    """Glob match where ``*`` matches any substring, case-insensitive.
+
+    Iterative star matching instead of a regex: the policy can be
+    caller-supplied through the HTTP API, and nested ``.*`` backtracking
+    would be a CPU-exhaustion vector.
+    """
+    glob = pattern.casefold()
+    text = license_id.casefold()
+    pi = si = 0
+    star = -1
+    star_pos = 0
+    while si < len(text):
+        if pi < len(glob) and glob[pi] == text[si]:
+            pi += 1
+            si += 1
+        elif pi < len(glob) and glob[pi] == "*":
+            star = pi
+            star_pos = si
+            pi += 1
+        elif star != -1:
+            pi = star + 1
+            star_pos += 1
+            si = star_pos
+        else:
+            return False
+    while pi < len(glob) and glob[pi] == "*":
+        pi += 1
+    return pi == len(glob)
+
+
 class Curation(BaseModel):
     """A corrected or missing license, declared per component.
 
@@ -187,6 +258,8 @@ class ResolvedComponent(BaseModel):
     curation: Curation | None = None
     """Curation that supplied or corrected the license expression, if any."""
     needs_decision: bool = False
+    ignore_rule: IgnoredComponentRule | None = None
+    """Rule that excluded the component from the evaluation, if any."""
 
 
 class Finding(BaseModel):
@@ -195,6 +268,23 @@ class Finding(BaseModel):
     component: str = ""
     message: str
     hint: str = ""
+
+
+class IgnoredLibrary(BaseModel):
+    """One library excluded from the evaluation by an ignore rule."""
+
+    name: str
+    version: str = ""
+    purl: str = ""
+
+
+class IgnoreApplication(BaseModel):
+    """How one ignore rule applied: the rule and every library it excluded."""
+
+    match: str
+    license: str = ""
+    justification: str
+    libraries: list[IgnoredLibrary] = Field(default_factory=list)
 
 
 class ComplianceReport(BaseModel):
@@ -207,6 +297,8 @@ class ComplianceReport(BaseModel):
     sbom_sha256: str
     components: list[ResolvedComponent]
     findings: list[Finding]
+    ignored: list[IgnoreApplication] = Field(default_factory=list)
+    """One entry per configured ignore rule, including rules without hits."""
 
     @property
     def errors(self) -> list[Finding]:

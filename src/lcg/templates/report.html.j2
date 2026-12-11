@@ -51,6 +51,28 @@
 <p>Keine Befunde.</p>
 {% endif %}
 
+{% if report.ignored %}
+<h2>Ignorierte Libraries</h2>
+<table>
+  <tr><th>Ignorier-Regel-Definition</th><th>Ignorier-Regel-Justification</th><th>Alle durch die Regel ignorierten Libraries</th></tr>
+  {% for application in report.ignored %}
+  <tr>
+    <td><code>{{ application.match }}</code>{% if application.license %}<br>Lizenz: <code>{{ application.license }}</code>{% endif %}</td>
+    <td>{{ application.justification }}</td>
+    <td>
+      {% if application.libraries %}
+        {% for library in application.libraries %}
+          {{ library.name }} {{ library.version }}<br><code>{{ library.purl }}</code>{% if not loop.last %}<br><br>{% endif %}
+        {% endfor %}
+      {% else %}
+        Keine Libraries betroffen
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
+
 <h2>Bibliotheken und Lizenzen</h2>
 <table>
   <tr><th>Bibliothek</th><th>Deklariert</th><th>Effektiv</th><th>Entscheidung</th><th>Attribution</th></tr>

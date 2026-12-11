@@ -661,3 +661,587 @@ def test_example_package_reports_missing_attribution(
     codes = {f.code for f in result.report.findings}
     assert codes == {FindingCode.ATTRIBUTION_MISSING}
     assert result.passed
+
+
+def _ignore_setup(tmp_path: Path) -> tuple[Path, Path]:
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "bash",
+                "version": "5.3.20-2.hum1",
+                "purl": "pkg:rpm/redhat/bash@5.3.20-2.hum1",
+                "licenses": [{"license": {"id": "GPL-3.0-or-later"}}],
+            },
+            {
+                "type": "library",
+                "name": "simple-lib",
+                "version": "1.0.0",
+                "purl": "pkg:pypi/simple-lib@1.0.0",
+                "licenses": [{"license": {"id": "MIT"}}],
+            },
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\n"
+        "version: '1'\n"
+        "allowed_licenses:\n"
+        "  - id: MIT\n"
+        "ignored_components:\n"
+        "  - match: pkg:rpm/redhat/*\n"
+        "    justification: RPM-GPL-Komponenten werden separat geprüft.\n"
+        "  - match: pkg:npm/nichts-passendes@*\n"
+        "    justification: Regel ohne Treffer.\n"
+        "require_license_texts: false\n"
+        "require_attributions: false\n",
+        encoding="utf-8",
+    )
+    return sbom, policy
+
+
+def test_ignored_component_produces_no_findings(tmp_path: Path) -> None:
+    sbom, policy = _ignore_setup(tmp_path)
+    result = build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    assert result.passed
+    bash = next(i for i in result.report.components if i.component.name == "bash")
+    assert bash.ignore_rule is not None
+    assert bash.ignore_rule.match == "pkg:rpm/redhat/*"
+    assert not [f for f in result.report.findings if "bash" in f.component]
+
+
+def test_ignore_rule_application_is_in_report(tmp_path: Path) -> None:
+    sbom, policy = _ignore_setup(tmp_path)
+    result = build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    assert len(result.report.ignored) == 2
+    rpm_rule = result.report.ignored[0]
+    assert rpm_rule.match == "pkg:rpm/redhat/*"
+    assert rpm_rule.justification == "RPM-GPL-Komponenten werden separat geprüft."
+    assert [(lib.name, lib.version, lib.purl) for lib in rpm_rule.libraries] == [
+        ("bash", "5.3.20-2.hum1", "pkg:rpm/redhat/bash@5.3.20-2.hum1")
+    ]
+    empty_rule = result.report.ignored[1]
+    assert empty_rule.libraries == []
+
+
+def test_html_report_has_ignored_libraries_section(tmp_path: Path) -> None:
+    sbom, policy = _ignore_setup(tmp_path)
+    result = build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    html = (result.output_dir / "compliance-report.html").read_text("utf-8")
+    assert "Ignorierte Libraries" in html
+    assert "Ignorier-Regel-Definition" in html
+    assert "Ignorier-Regel-Justification" in html
+    assert "Alle durch die Regel ignorierten Libraries" in html
+    assert "pkg:rpm/redhat/*" in html
+    assert "RPM-GPL-Komponenten werden separat geprüft." in html
+    assert "bash 5.3.20-2.hum1" in html
+    assert "pkg:rpm/redhat/bash@5.3.20-2.hum1" in html
+    assert "Keine Libraries betroffen" in html
+
+
+def test_ignored_component_needs_no_license_text(tmp_path: Path) -> None:
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "bash",
+                "version": "5.3.20-2.hum1",
+                "purl": "pkg:rpm/redhat/bash@5.3.20-2.hum1",
+                "licenses": [{"license": {"id": "GPL-3.0-or-later"}}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\n"
+        "version: '1'\n"
+        "allowed_licenses:\n"
+        "  - id: GPL-3.0-or-later\n"
+        "ignored_components:\n"
+        "  - match: pkg:rpm/redhat/*\n"
+        "    justification: Zurückgestellt.\n"
+        "require_license_texts: true\n",
+        encoding="utf-8",
+    )
+    result = build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    assert FindingCode.LICENSE_TEXT_MISSING not in {f.code for f in result.report.findings}
+    assert not list((result.output_dir / "licenses").iterdir())
+
+
+def test_allowed_component_wins_over_ignore_rule(tmp_path: Path) -> None:
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "alternatives",
+                "version": "1.33-6.1.hum1",
+                "purl": "pkg:rpm/redhat/alternatives@1.33-6.1.hum1",
+                "licenses": [{"license": {"id": "GPL-2.0-only"}}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\n"
+        "version: '1'\n"
+        "allowed_licenses: []\n"
+        "allowed_components:\n"
+        "  - match: pkg:rpm/redhat/alternatives@1.33-6.1.hum1\n"
+        "    note: Mere aggregation.\n"
+        "    sources: [chkconfig-1.33-6.1.hum1.src.rpm]\n"
+        "ignored_components:\n"
+        "  - match: pkg:rpm/redhat/*\n"
+        "    justification: Zurückgestellt.\n"
+        "require_license_texts: false\n",
+        encoding="utf-8",
+    )
+    result = build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    item = result.report.components[0]
+    assert item.ignore_rule is None
+    # Still treated as allowed: the declared source artifact is enforced.
+    assert FindingCode.SOURCE_MISSING in {f.code for f in result.report.findings}
+    # And it is not listed as ignored.
+    assert result.report.ignored[0].libraries == []
+
+
+def test_denied_component_wins_over_ignore_rule(tmp_path: Path) -> None:
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "bash",
+                "version": "5.3.20-2.hum1",
+                "purl": "pkg:rpm/redhat/bash@5.3.20-2.hum1",
+                "licenses": [{"license": {"id": "GPL-3.0-or-later"}}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\n"
+        "version: '1'\n"
+        "allowed_licenses: []\n"
+        "denied_components:\n"
+        "  - match: bash\n"
+        "    note: Explizites Veto.\n"
+        "ignored_components:\n"
+        "  - match: pkg:rpm/redhat/*\n"
+        "    justification: Zurückgestellt.\n"
+        "require_license_texts: false\n",
+        encoding="utf-8",
+    )
+    result = build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    assert FindingCode.COMPONENT_DENIED in {f.code for f in result.report.findings}
+    assert result.report.components[0].ignore_rule is None
+    assert result.report.ignored[0].libraries == []
+
+
+def test_overlapping_ignore_rules_list_library_in_each(tmp_path: Path) -> None:
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "bash",
+                "version": "5.3.20-2.hum1",
+                "purl": "pkg:rpm/redhat/bash@5.3.20-2.hum1",
+                "licenses": [{"license": {"id": "GPL-3.0-or-later"}}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\n"
+        "version: '1'\n"
+        "allowed_licenses: []\n"
+        "ignored_components:\n"
+        "  - match: pkg:rpm/redhat/*\n"
+        "    justification: Erste Regel.\n"
+        "  - match: bash\n"
+        "    justification: Zweite Regel, ebenfalls treffend.\n"
+        "require_license_texts: false\n",
+        encoding="utf-8",
+    )
+    result = build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    assert len(result.report.ignored) == 2
+    assert [lib.name for lib in result.report.ignored[0].libraries] == ["bash"]
+    assert [lib.name for lib in result.report.ignored[1].libraries] == ["bash"]
+    # … but the library is excluded only once.
+    assert sum(1 for i in result.report.components if i.ignore_rule is not None) == 1
+
+
+def test_ignore_rule_requires_justification() -> None:
+    with pytest.raises(ValidationError):
+        Policy.model_validate(
+            {"ignored_components": [{"match": "pkg:rpm/redhat/*", "justification": "  "}]}
+        )
+    with pytest.raises(ValidationError):
+        Policy.model_validate({"ignored_components": [{"match": "pkg:rpm/redhat/*"}]})
+
+
+def test_enriched_sbom_marks_ignored_components(tmp_path: Path) -> None:
+    sbom, policy = _ignore_setup(tmp_path)
+    result = build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    enriched = json.loads((result.output_dir / "sbom.enriched.cdx.json").read_text("utf-8"))
+    bash = next(c for c in enriched["components"] if c["name"] == "bash")
+    assert {"name": "lcg:ignored", "value": "pkg:rpm/redhat/*"} in bash["properties"]
+    assert any(p["name"] == "lcg:ignore-justification" for p in bash["properties"])
+
+
+def test_policy_without_ignore_rules_unchanged(tmp_path: Path) -> None:
+    sbom, policy = _gpl_setup(tmp_path)
+    source_dir = tmp_path / "source-code"
+    source_dir.mkdir()
+    (source_dir / "chkconfig-1.33-6.1.hum1.src.rpm").write_bytes(b"fake-rpm")
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, source_code=source_dir),
+        tmp_path / "compliance",
+    )
+    assert result.passed
+    assert result.report.ignored == []
+    html = (result.output_dir / "compliance-report.html").read_text("utf-8")
+    assert "Ignorierte Libraries" not in html
+
+
+def test_license_criterion_matches_gpl_family(tmp_path: Path) -> None:
+    sbom, policy_path = _ignore_setup(tmp_path)
+    text = policy_path.read_text(encoding="utf-8")
+    text = text.replace(
+        "  - match: pkg:rpm/redhat/*\n"
+        "    justification: RPM-GPL-Komponenten werden separat geprüft.\n",
+        "  - license: GPL-*\n    justification: GPL-Familie zurückgestellt.\n",
+    )
+    policy_path.write_text(text, encoding="utf-8")
+    result = build_package(PackInputs(sbom=sbom, policy=policy_path), tmp_path / "compliance")
+    bash = next(i for i in result.report.components if i.component.name == "bash")
+    simple = next(i for i in result.report.components if i.component.name == "simple-lib")
+    assert bash.ignore_rule is not None  # GPL-3.0-or-later matches GPL-*
+    assert simple.ignore_rule is None  # MIT does not
+    assert result.report.ignored[0].license == "GPL-*"
+    assert result.passed
+
+
+def test_license_only_rule_without_match(tmp_path: Path) -> None:
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "lgpl-lib",
+                "version": "1.0",
+                "purl": "pkg:maven/acme/lgpl-lib@1.0",
+                "licenses": [{"license": {"id": "LGPL-2.1-only"}}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\nversion: '1'\nallowed_licenses: []\n"
+        "ignored_components:\n"
+        "  - license: '*GPL*'\n"
+        "    justification: Alle GPL-Varianten zurückgestellt.\n"
+        "require_license_texts: false\n",
+        encoding="utf-8",
+    )
+    result = build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    assert result.report.components[0].ignore_rule is not None
+    assert result.passed
+
+
+def test_license_criterion_and_match_combine_with_and(tmp_path: Path) -> None:
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "mit-rpm",
+                "version": "1.0",
+                "purl": "pkg:rpm/redhat/mit-rpm@1.0",
+                "licenses": [{"license": {"id": "MIT"}}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\nversion: '1'\nallowed_licenses:\n  - id: MIT\n"
+        "ignored_components:\n"
+        "  - match: pkg:rpm/redhat/*\n"
+        "    license: GPL-*\n"
+        "    justification: Nur GPL-RPMs.\n"
+        "require_license_texts: false\n",
+        encoding="utf-8",
+    )
+    result = build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    # rpm matches but MIT does not match GPL-* — not ignored.
+    assert result.report.components[0].ignore_rule is None
+    assert result.report.ignored[0].libraries == []
+
+
+def test_ignore_rule_rejects_empty_criteria() -> None:
+    with pytest.raises(ValidationError):
+        Policy.model_validate({"ignored_components": [{"justification": "nichts"}]})
+
+
+def test_license_criterion_does_not_match_unparseable(tmp_path: Path) -> None:
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "weird-lib",
+                "version": "1.0",
+                "purl": "pkg:maven/acme/weird-lib@1.0",
+                "licenses": [{"license": {"name": "Some GPL thing nobody parses"}}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\nversion: '1'\nallowed_licenses: []\n"
+        "ignored_components:\n"
+        "  - license: GPL-*\n"
+        "    justification: Nur parsebare GPL-Ids.\n"
+        "require_license_texts: false\n",
+        encoding="utf-8",
+    )
+    result = build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    # Unparseable expression yields no license candidates: the rule cannot
+    # match and the unparseable finding must surface.
+    assert result.report.components[0].ignore_rule is None
+    assert FindingCode.LICENSE_UNPARSEABLE in {f.code for f in result.report.findings}
+
+
+def test_ignored_or_component_keeps_no_decision_demand(tmp_path: Path) -> None:
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "dual-lib",
+                "version": "1.0",
+                "purl": "pkg:pypi/dual-lib@1.0",
+                "licenses": [{"expression": "CDDL-1.1 OR GPL-2.0-only"}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\nversion: '1'\nallowed_licenses: []\n"
+        "ignored_components:\n"
+        "  - match: dual-lib\n"
+        "    justification: Zurückgestellt.\n"
+        "require_license_texts: false\n",
+        encoding="utf-8",
+    )
+    result = build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    item = result.report.components[0]
+    assert item.ignore_rule is not None
+    assert not item.needs_decision
+    assert FindingCode.DECISION_REQUIRED not in {f.code for f in result.report.findings}
+    decisions_doc = (result.output_dir / "decisions.md").read_text("utf-8")
+    assert "dual-lib" not in decisions_doc
+
+
+def test_malformed_decision_choice_does_not_crash(tmp_path: Path) -> None:
+    component = Component(
+        name="dual-licensed-lib",
+        version="2.1.0",
+        purl="pkg:pypi/dual-licensed-lib@2.1.0",
+        license_expression="MIT OR Apache-2.0",
+    )
+    bad = _decision(chosen="not a license (((", expression="MIT OR Apache-2.0")
+    resolved = resolve([component], [bad])
+    assert resolved[0].effective_licenses == []
+    policy = Policy(allowed_licenses=[LicenseRule(id="MIT")], require_license_texts=False)
+    report = evaluate(resolved, policy)
+    assert FindingCode.DECISION_INVALID_CHOICE in {f.code for f in report.findings}
+
+
+def test_justification_is_html_escaped_in_report(tmp_path: Path) -> None:
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "bash",
+                "version": "1.0",
+                "purl": "pkg:rpm/redhat/bash@1.0",
+                "licenses": [{"license": {"id": "MIT"}}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\nversion: '1'\nallowed_licenses:\n  - id: MIT\n"
+        "ignored_components:\n"
+        "  - match: bash\n"
+        '    justification: "böse <script>alert(1)</script>"\n'
+        "require_license_texts: false\n",
+        encoding="utf-8",
+    )
+    result = build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    html = (result.output_dir / "compliance-report.html").read_text("utf-8")
+    assert "<script>alert(1)</script>" not in html
+    assert "&lt;script&gt;" in html
+
+
+def test_license_glob_matcher() -> None:
+    from lcg.models import license_glob_matches
+
+    assert license_glob_matches("GPL-*", "GPL-2.0-only")
+    assert license_glob_matches("GPL-*", "GPL-3.0-or-later")
+    assert not license_glob_matches("GPL-*", "LGPL-2.1-only")
+    assert license_glob_matches("*GPL*", "LGPL-2.1-only")
+    assert license_glob_matches("*", "anything")
+    assert license_glob_matches("gpl-2.0-only", "GPL-2.0-only")
+    assert license_glob_matches("MIT", "MIT")
+    # casefold also unifies the two Greek sigma forms (final/medial).
+    assert license_glob_matches("*ΧΡΉΣ*", "Άδεια χρήσης")
+    assert not license_glob_matches("MIT", "MIT-0")
+    assert license_glob_matches("Apache*2.0", "Apache-2.0")
+    assert not license_glob_matches("", "MIT")
+    # Pathological many-star patterns terminate quickly instead of
+    # backtracking exponentially.
+    assert license_glob_matches("*a*a*a*a*a*b", "a" * 40) is False
+    assert license_glob_matches("*a*a*a*a*a*", "a" * 40) is True
+
+
+def test_obsolete_decision_choice_does_not_trigger_license_ignore(tmp_path: Path) -> None:
+    """Upstream dropped GPL from the choice; the saved GPL decision must not
+    defer the component — the invalid choice has to surface."""
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "dual-lib",
+                "version": "1.0",
+                "purl": "pkg:pypi/dual-lib@1.0",
+                "licenses": [{"expression": "MIT OR CDDL-1.1"}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    decisions = tmp_path / "decisions"
+    decisions.mkdir()
+    (decisions / "d.yaml").write_text(
+        "component: pkg:pypi/dual-lib@1.0\nchosen: GPL-2.0-only\n",
+        encoding="utf-8",
+    )
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\nversion: '1'\nallowed_licenses: []\n"
+        "ignored_components:\n"
+        "  - license: GPL-*\n"
+        "    justification: GPL zurückgestellt.\n"
+        "require_license_texts: false\n",
+        encoding="utf-8",
+    )
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, decisions=decisions), tmp_path / "compliance"
+    )
+    assert result.report.components[0].ignore_rule is None
+    assert FindingCode.DECISION_INVALID_CHOICE in {f.code for f in result.report.findings}
+
+
+def test_with_exception_is_no_license_candidate(tmp_path: Path) -> None:
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "classpath-lib",
+                "version": "1.0",
+                "purl": "pkg:maven/acme/classpath-lib@1.0",
+                "licenses": [{"expression": "GPL-2.0-only WITH Classpath-exception-2.0"}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\nversion: '1'\nallowed_licenses: []\n"
+        "ignored_components:\n"
+        "  - license: Classpath-*\n"
+        "    justification: Ausnahmen sind keine Lizenzen.\n"
+        "  - license: GPL-*\n"
+        "    justification: GPL zurückgestellt.\n"
+        "require_license_texts: false\n",
+        encoding="utf-8",
+    )
+    result = build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    item = result.report.components[0]
+    assert item.ignore_rule is not None  # matched by GPL-*, not by Classpath-*
+    assert item.ignore_rule.license == "GPL-*"
+    assert result.report.ignored[0].libraries == []  # Classpath-* hits nothing
+
+
+def test_enriched_sbom_shows_license_criterion(tmp_path: Path) -> None:
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "lgpl-lib",
+                "version": "1.0",
+                "purl": "pkg:maven/acme/lgpl-lib@1.0",
+                "licenses": [{"license": {"id": "LGPL-2.1-only"}}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\nversion: '1'\nallowed_licenses: []\n"
+        "ignored_components:\n"
+        "  - license: '*GPL*'\n"
+        "    justification: Lizenzbasiert zurückgestellt.\n"
+        "require_license_texts: false\n",
+        encoding="utf-8",
+    )
+    result = build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    enriched = json.loads((result.output_dir / "sbom.enriched.cdx.json").read_text("utf-8"))
+    entry = next(c for c in enriched["components"] if c["name"] == "lgpl-lib")
+    ignored_prop = next(p for p in entry["properties"] if p["name"] == "lcg:ignored")
+    assert ignored_prop["value"]  # never empty for a license-only rule
+    assert "license:*GPL*" in ignored_prop["value"]

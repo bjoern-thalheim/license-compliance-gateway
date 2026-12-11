@@ -53,10 +53,16 @@ def resolve_one(
             needs_decision=True,
             curation=curation,
         )
+    try:
+        chosen_ids = licenses.license_ids(decision.chosen, aliases)
+    except licenses.LicenseExpressionError:
+        # A malformed chosen license must not abort the whole run: the
+        # decision check reports it as decision_invalid_choice instead.
+        chosen_ids = []
     return ResolvedComponent(
         component=component,
         normalized_expression=normalized,
-        effective_licenses=licenses.license_ids(decision.chosen, aliases),
+        effective_licenses=chosen_ids,
         decision=decision,
         curation=curation,
     )
