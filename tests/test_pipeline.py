@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from lcg import licenses
 from lcg.evaluate import evaluate
 from lcg.models import Component, Curation, Decision, FindingCode, LicenseRule, Policy, Severity
 from lcg.pack import PackInputs, build_package
@@ -1245,3 +1246,79 @@ def test_enriched_sbom_shows_license_criterion(tmp_path: Path) -> None:
     ignored_prop = next(p for p in entry["properties"] if p["name"] == "lcg:ignored")
     assert ignored_prop["value"]  # never empty for a license-only rule
     assert "license:*GPL*" in ignored_prop["value"]
+
+
+def test_with_exception_stays_one_license_unit(tmp_path: Path) -> None:
+    """jrt-fs scenario: curated GPL-2.0-only WITH Classpath-exception-2.0 must
+    be whitelisted as one unit — bare GPL-2.0-only must not suffice and must
+    not be required."""
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "jrt-fs",
+                "version": "25.0.5.1",
+                "purl": "pkg:maven/jrt-fs/jrt-fs@25.0.5.1",
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    curations = tmp_path / "curations.yaml"
+    curations.write_text(
+        '- match: pkg:maven/jrt-fs/jrt-fs@25.0.5.1\n'
+        '  license: GPL-2.0-only WITH Classpath-exception-2.0\n'
+        '  justification: OpenJDK source header.\n',
+        encoding="utf-8",
+    )
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\nversion: '1'\n"
+        "allowed_licenses:\n"
+        "  - id: GPL-2.0-only WITH Classpath-exception-2.0\n"
+        "require_license_texts: false\n",
+        encoding="utf-8",
+    )
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, curations=curations), tmp_path / "compliance"
+    )
+    item = result.report.components[0]
+    assert item.effective_licenses == ["GPL-2.0-only WITH Classpath-exception-2.0"]
+    assert result.passed, [f.message for f in result.report.findings]
+
+
+def test_with_exception_unit_does_not_whitelist_bare_gpl(tmp_path: Path) -> None:
+    """The inverse: whitelisting the WITH unit must not allow bare GPL-2.0-only."""
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "bare-gpl-lib",
+                "version": "1.0",
+                "purl": "pkg:pypi/bare-gpl-lib@1.0",
+                "licenses": [{"license": {"id": "GPL-2.0-only"}}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\nversion: '1'\n"
+        "allowed_licenses:\n"
+        "  - id: GPL-2.0-only WITH Classpath-exception-2.0\n"
+        "require_license_texts: false\n",
+        encoding="utf-8",
+    )
+    result = build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    assert FindingCode.LICENSE_NOT_ALLOWED in {f.code for f in result.report.findings}
+    assert not result.passed
+
+
+def test_and_expression_keeps_with_units_intact() -> None:
+    ids = licenses.license_ids("MIT AND GPL-2.0-only WITH Classpath-exception-2.0")
+    assert ids == ["MIT", "GPL-2.0-only WITH Classpath-exception-2.0"]

@@ -78,9 +78,9 @@ def _ignore_applications(
 
 
 def _license_candidates(item: ResolvedComponent) -> list[str]:
-    """License ids a license criterion may match: every license id the
+    """License units a license criterion may match: every license the
     component is actually offered under — the normalized expression's ids,
-    exceptions excluded.
+    with WITH exceptions kept attached to their license.
 
     Deliberately not the effective licenses: a decision's chosen license
     that upstream no longer offers is obsolete and must not defer the
@@ -90,7 +90,7 @@ def _license_candidates(item: ResolvedComponent) -> list[str]:
     if not item.normalized_expression:
         return []
     try:
-        return licenses.license_only_ids(item.normalized_expression)
+        return licenses.license_ids(item.normalized_expression)
     except licenses.LicenseExpressionError:
         return []
 
