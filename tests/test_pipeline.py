@@ -1322,3 +1322,37 @@ def test_with_exception_unit_does_not_whitelist_bare_gpl(tmp_path: Path) -> None
 def test_and_expression_keeps_with_units_intact() -> None:
     ids = licenses.license_ids("MIT AND GPL-2.0-only WITH Classpath-exception-2.0")
     assert ids == ["MIT", "GPL-2.0-only WITH Classpath-exception-2.0"]
+
+
+def test_standalone_exception_is_no_license_candidate(tmp_path: Path) -> None:
+    """An SBOM listing only an exception (garbage input) must surface as a
+    finding — a license-based ignore rule must not swallow it."""
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "exc-only",
+                "version": "1.0",
+                "purl": "pkg:pypi/exc-only@1.0",
+                "licenses": [{"license": {"id": "Classpath-exception-2.0"}}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\nversion: '1'\n"
+        "allowed_licenses:\n  - id: MIT\n"
+        "require_license_texts: false\n"
+        "ignored_components:\n"
+        '  - license: "Classpath-*"\n'
+        "    justification: must not match a standalone exception.\n",
+        encoding="utf-8",
+    )
+    result = build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    assert not result.report.ignored[0].libraries
+    assert FindingCode.LICENSE_NOT_ALLOWED in {f.code for f in result.report.findings}
+    assert not result.passed

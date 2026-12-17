@@ -69,17 +69,26 @@ def _apply_aliases(expression: str, aliases: dict[str, str]) -> str:
     return combined.sub(replacement, expression)
 
 
-def license_ids(expression: str, aliases: dict[str, str] | None = None) -> list[str]:
+def license_ids(
+    expression: str,
+    aliases: dict[str, str] | None = None,
+    licenses_only: bool = False,
+) -> list[str]:
     """All license units appearing in ``expression``, in order of appearance.
 
     A ``WITH`` exception is part of its license's identity —
     ``GPL-2.0-only WITH Classpath-exception-2.0`` is one licensing unit,
-    weaker than bare ``GPL-2.0-only`` — so the exception is never yielded
-    on its own nor split off its license.
+    weaker than bare ``GPL-2.0-only`` — so the exception is never split off
+    its license. ``licenses_only`` drops *standalone* exception symbols:
+    an exception alone is no license, but it must stay visible to the
+    whitelist evaluation (default) so garbage input surfaces as a finding
+    instead of passing silently.
     """
     parsed = _LICENSING.parse(normalize(expression, aliases), simple=False)
     seen: list[str] = []
     for symbol in _walk_license_units(parsed):
+        if licenses_only and getattr(symbol, "is_exception", False):
+            continue
         text = str(symbol)
         if text not in seen:
             seen.append(text)

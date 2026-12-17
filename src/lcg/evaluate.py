@@ -90,7 +90,7 @@ def _license_candidates(item: ResolvedComponent) -> list[str]:
     if not item.normalized_expression:
         return []
     try:
-        return licenses.license_ids(item.normalized_expression)
+        return licenses.license_ids(item.normalized_expression, licenses_only=True)
     except licenses.LicenseExpressionError:
         return []
 
