@@ -249,6 +249,22 @@ Fehlt ein deklariertes Artefakt oder das Verzeichnis, ist das der Fehler
 `source_missing` — die Compliance-Behauptung wäre sonst haltlos. Deklariert
 eine Ausnahme keine `sources`, wird nichts kopiert und nichts verlangt.
 
+## SPDX-Ausdrücke mit WITH-Ausnahmen
+
+Eine Lizenz mit Ausnahme ist eine eigene Lizenz-Einheit:
+`GPL-2.0-only WITH Classpath-exception-2.0` bleibt bei der Auswertung
+zusammen — sie ist **nicht** dasselbe wie bare `GPL-2.0-only` und auch keine
+zweite Lizenz. Konsequenzen:
+
+- Die Whitelist prüft die Einheit als Ganzes: `GPL-2.0-only WITH
+  Classpath-exception-2.0` in `allowed_licenses` erlaubt genau diese
+  Kombination — bare `GPL-2.0-only` bleibt weiterhin verboten.
+- Der Lizenztext wird unter dem Namen der Einheit gesucht, also z. B.
+  `license-texts/GPL-2.0-only WITH Classpath-exception-2.0.txt` (der Text
+  von Lizenz und Ausnahme gehört beide hinein).
+- Lizenz-Globs der Ignorierregeln matchen die Einheit als String —
+  `GPL-*` trifft sie, `GPL-2.0-only` exakt nicht.
+
 ## Lizenznamen-Aliase
 
 SBOM-Erzeuger liefern oft Lizenznamen statt SPDX-IDs ("Apache 2.0", Maven-POM-

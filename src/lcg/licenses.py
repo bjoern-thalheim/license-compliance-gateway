@@ -4,7 +4,14 @@ from __future__ import annotations
 
 import re
 
-from license_expression import AND, OR, ExpressionError, LicenseSymbol, get_spdx_licensing
+from license_expression import (
+    AND,
+    OR,
+    ExpressionError,
+    LicenseSymbol,
+    LicenseWithExceptionSymbol,
+    get_spdx_licensing,
+)
 
 _LICENSING = get_spdx_licensing()
 
@@ -62,24 +69,42 @@ def _apply_aliases(expression: str, aliases: dict[str, str]) -> str:
     return combined.sub(replacement, expression)
 
 
-def license_ids(expression: str, aliases: dict[str, str] | None = None) -> list[str]:
-    """All license ids appearing in ``expression``, in order of appearance."""
-    parsed = _LICENSING.parse(normalize(expression, aliases), simple=False)
-    return [str(symbol) for symbol in _LICENSING.license_symbols(parsed, unique=True)]
+def license_ids(
+    expression: str,
+    aliases: dict[str, str] | None = None,
+    licenses_only: bool = False,
+) -> list[str]:
+    """All license units appearing in ``expression``, in order of appearance.
 
-
-def license_only_ids(expression: str, aliases: dict[str, str] | None = None) -> list[str]:
-    """License ids of ``expression`` without exception symbols.
-
-    A ``WITH`` exception modifies its license but is no license itself, so
-    it must not be a candidate for license-based matching.
+    A ``WITH`` exception is part of its license's identity —
+    ``GPL-2.0-only WITH Classpath-exception-2.0`` is one licensing unit,
+    weaker than bare ``GPL-2.0-only`` — so the exception is never split off
+    its license. ``licenses_only`` drops *standalone* exception symbols:
+    an exception alone is no license, but it must stay visible to the
+    whitelist evaluation (default) so garbage input surfaces as a finding
+    instead of passing silently.
     """
     parsed = _LICENSING.parse(normalize(expression, aliases), simple=False)
-    return [
-        str(symbol)
-        for symbol in _LICENSING.license_symbols(parsed, unique=True)
-        if not getattr(symbol, "is_exception", False)
-    ]
+    seen: list[str] = []
+    for symbol in _walk_license_units(parsed):
+        if licenses_only and getattr(symbol, "is_exception", False):
+            continue
+        text = str(symbol)
+        if text not in seen:
+            seen.append(text)
+    return seen
+
+
+def _walk_license_units(node: object) -> list[object]:
+    """License symbols of the expression tree, keeping WITH units intact."""
+    if isinstance(node, LicenseWithExceptionSymbol):
+        return [node]
+    if isinstance(node, LicenseSymbol):
+        return [node]
+    units: list[object] = []
+    for arg in getattr(node, "args", ()):
+        units.extend(_walk_license_units(arg))
+    return units
 
 
 def is_choice(expression: str, aliases: dict[str, str] | None = None) -> bool:
