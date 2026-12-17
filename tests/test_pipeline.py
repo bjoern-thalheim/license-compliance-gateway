@@ -1268,9 +1268,9 @@ def test_with_exception_stays_one_license_unit(tmp_path: Path) -> None:
     sbom.write_text(json.dumps(document), encoding="utf-8")
     curations = tmp_path / "curations.yaml"
     curations.write_text(
-        '- match: pkg:maven/jrt-fs/jrt-fs@25.0.5.1\n'
-        '  license: GPL-2.0-only WITH Classpath-exception-2.0\n'
-        '  justification: OpenJDK source header.\n',
+        "- match: pkg:maven/jrt-fs/jrt-fs@25.0.5.1\n"
+        "  license: GPL-2.0-only WITH Classpath-exception-2.0\n"
+        "  justification: OpenJDK source header.\n",
         encoding="utf-8",
     )
     policy = tmp_path / "policy.yaml"
