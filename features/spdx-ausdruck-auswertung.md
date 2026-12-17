@@ -80,7 +80,7 @@ bleiben.
 - [ ] SPDX-Lizenzausdrücke werden vollständig geparst.
 - [ ] AND-Verknüpfungen werden korrekt ausgewertet.
 - [ ] OR-Verknüpfungen werden korrekt ausgewertet.
-- [ ] WITH-Ausnahmen bleiben mit der jeweiligen Basislizenz verbunden.
-- [ ] Ausnahmen werden nicht als eigenständige Lizenzen bewertet.
+- [x] WITH-Ausnahmen bleiben mit der jeweiligen Basislizenz verbunden. (umgesetzt in PR #9)
+- [x] Ausnahmen werden nicht als eigenständige Lizenzen bewertet. (umgesetzt in PR #9)
 - [ ] Die Klammerung komplexer Ausdrücke bleibt erhalten.
 - [ ] Dokumentierte Lizenzentscheidungen werden berücksichtigt.
