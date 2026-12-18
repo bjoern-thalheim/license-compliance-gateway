@@ -97,7 +97,9 @@ def _license_expression(entry: dict[str, Any]) -> str:
         return ""
     if len(ids) == 1:
         return ids[0]
-    return " OR ".join(f"({i})" if " " in i else i for i in ids)
+    # Sorted so a reordered SBOM array — same licenses, other order —
+    # yields the same expression and does not invalidate decisions.
+    return " OR ".join(f"({i})" if " " in i else i for i in sorted(ids))
 
 
 def _homepage(entry: dict[str, Any]) -> str:
