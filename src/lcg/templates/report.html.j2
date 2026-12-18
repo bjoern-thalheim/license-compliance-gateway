@@ -73,6 +73,46 @@
 </table>
 {% endif %}
 
+{% if report.open_items %}
+<h2>Offene Klärungspunkte</h2>
+<p>Dokumentation des Klärungsstands — keine Bewertung. Komponenten mit offenen Punkten sind nicht vollständig geklärt.</p>
+<table>
+  <tr><th>Komponente (Match)</th><th>Bereits geklärt</th><th>Noch offen</th><th>Betroffene Libraries</th></tr>
+  {% for application in report.open_items %}
+  <tr>
+    <td><code>{{ application.match }}</code>{% if application.note %}<br>{{ application.note }}{% endif %}</td>
+    <td>
+      {% if application.done %}
+      <ul>
+        {% for entry in application.done %}<li>{{ entry }}</li>{% endfor %}
+      </ul>
+      {% else %}
+      —
+      {% endif %}
+    </td>
+    <td>
+      {% if application.open %}
+      <ul>
+        {% for entry in application.open %}<li>{{ entry }}</li>{% endfor %}
+      </ul>
+      {% else %}
+      —
+      {% endif %}
+    </td>
+    <td>
+      {% if application.libraries %}
+        {% for library in application.libraries %}
+          {{ library.name }} {{ library.version }}<br><code>{{ library.purl }}</code>{% if not loop.last %}<br><br>{% endif %}
+        {% endfor %}
+      {% else %}
+        Keine Libraries betroffen (Eintrag ggf. veraltet)
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
+
 <h2>Bibliotheken und Lizenzen</h2>
 <table>
   <tr><th>Bibliothek</th><th>Deklariert</th><th>Effektiv</th><th>Entscheidung</th><th>Attribution</th></tr>

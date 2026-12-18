@@ -11,6 +11,7 @@ from lcg.models import (
     FindingCode,
     IgnoreApplication,
     IgnoredLibrary,
+    OpenItemApplication,
     Policy,
     ResolvedComponent,
     Severity,
@@ -41,7 +42,41 @@ def evaluate(
         components=resolved,
         findings=findings,
         ignored=_ignore_applications(resolved, policy),
+        open_items=_open_item_applications(resolved, policy),
     )
+
+
+def _open_item_applications(
+    resolved: list[ResolvedComponent], policy: Policy
+) -> list[OpenItemApplication]:
+    """One entry per configured open_items entry, even when it hits nothing —
+    stale entries (e.g. after a version bump) must stay visible in the report.
+
+    Matching is documentation-only and applies to every component, including
+    ones excluded through ignore rules: the deferred GPL system libraries
+    are exactly the case the entries exist for.
+    """
+    applications: list[OpenItemApplication] = []
+    for rule in policy.open_items:
+        libraries = [
+            IgnoredLibrary(
+                name=item.component.name,
+                version=item.component.version,
+                purl=item.component.purl,
+            )
+            for item in resolved
+            if rule.matches(item.component)
+        ]
+        applications.append(
+            OpenItemApplication(
+                match=rule.match,
+                done=rule.done,
+                open=rule.open,
+                note=rule.note,
+                libraries=libraries,
+            )
+        )
+    return applications
 
 
 def _ignore_applications(

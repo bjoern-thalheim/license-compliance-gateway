@@ -1,6 +1,6 @@
 # Feature: Strukturierte Erfassung offener Klärungspunkte pro Komponente
 
-**Priorität:** P1
+**Priorität:** P1 — **Status: umgesetzt**
 
 ## Hintergrund
 
@@ -64,12 +64,12 @@ erfassen und im Compliance-Report darstellen, sodass:
 
 ## Akzeptanzkriterien
 
-- [ ] Offene und erledigte Klärungspunkte können strukturiert pro Komponente erfasst werden.
-- [ ] Das Matching nutzt die bestehende PURL-/Namenslogik einschließlich Wildcards.
-- [ ] Der HTML-Report zeigt pro Komponente erledigte und offene Punkte.
-- [ ] Der JSON-Report enthält die Klärungspunkte maschinenlesbar.
-- [ ] Die angereicherte SBOM dokumentiert die Klärungspunkte als Properties.
-- [ ] Einträge ohne Treffer in der SBOM werden im Report sichtbar gemacht (veraltete Einträge fallen auf).
-- [ ] Komponenten mit offenen Punkten sind im Report eindeutig als „nicht vollständig geklärt" erkennbar.
-- [ ] Klärungspunkte können auch für durch Ignorierregeln ausgenommene Komponenten erfasst werden.
-- [ ] Bestehende Konfigurationen bleiben kompatibel.
+- [x] Offene und erledigte Klärungspunkte können strukturiert pro Komponente erfasst werden.
+- [x] Das Matching nutzt die bestehende PURL-/Namenslogik einschließlich Wildcards.
+- [x] Der HTML-Report zeigt pro Komponente erledigte und offene Punkte.
+- [x] Der JSON-Report enthält die Klärungspunkte maschinenlesbar.
+- [x] Die angereicherte SBOM dokumentiert die Klärungspunkte als Properties.
+- [x] Einträge ohne Treffer in der SBOM werden im Report sichtbar gemacht (veraltete Einträge fallen auf).
+- [x] Komponenten mit offenen Punkten sind im Report eindeutig als „nicht vollständig geklärt" erkennbar.
+- [x] Klärungspunkte können auch für durch Ignorierregeln ausgenommene Komponenten erfasst werden.
+- [x] Bestehende Konfigurationen bleiben kompatibel.

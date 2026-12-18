@@ -1424,3 +1424,151 @@ def test_txt_wins_over_md_for_same_license(tmp_path: Path) -> None:
     assert result.passed
     assert (tmp_path / "compliance" / "licenses" / "MIT.txt").read_text() == "txt version"
     assert not (tmp_path / "compliance" / "licenses" / "MIT.md").exists()
+
+
+def _open_items_fixture(tmp_path: Path, extra_policy: str = "") -> tuple[Path, Path]:
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "jrt-fs",
+                "version": "25.0.5.1",
+                "purl": "pkg:maven/jrt-fs/jrt-fs@25.0.5.1",
+                "licenses": [{"license": {"id": "MIT"}}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\nversion: '1'\n"
+        "allowed_licenses:\n  - id: MIT\n"
+        "require_license_texts: false\n"
+        "open_items:\n"
+        "  - match: pkg:maven/jrt-fs/jrt-fs@25.0.5.1\n"
+        "    done:\n"
+        "      - Lizenz kuratiert\n"
+        "    open:\n"
+        "      - Quelltext-Angebot beschaffen\n"
+        "    note: Teil der OpenJDK-Laufzeit.\n" + extra_policy,
+        encoding="utf-8",
+    )
+    return sbom, policy
+
+
+def test_open_items_in_json_report(tmp_path: Path) -> None:
+    sbom, policy = _open_items_fixture(tmp_path)
+    result = build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    application = result.report.open_items[0]
+    assert application.match == "pkg:maven/jrt-fs/jrt-fs@25.0.5.1"
+    assert application.done == ["Lizenz kuratiert"]
+    assert application.open == ["Quelltext-Angebot beschaffen"]
+    assert application.note == "Teil der OpenJDK-Laufzeit."
+    assert [lib.name for lib in application.libraries] == ["jrt-fs"]
+
+
+def test_open_items_in_html_report(tmp_path: Path) -> None:
+    sbom, policy = _open_items_fixture(tmp_path)
+    build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    html = (tmp_path / "compliance" / "compliance-report.html").read_text(encoding="utf-8")
+    assert "Offene Klärungspunkte" in html
+    assert "Lizenz kuratiert" in html
+    assert "Quelltext-Angebot beschaffen" in html
+    assert "jrt-fs" in html
+
+
+def test_open_items_entry_without_hits_stays_visible(tmp_path: Path) -> None:
+    sbom, policy = _open_items_fixture(tmp_path)
+    result = build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    # entry matches; add a non-matching entry case in a second run
+    policy.write_text(
+        policy.read_text(encoding="utf-8")
+        + "  - match: pkg:pypi/verschwunden@9.9\n"
+        + "    open:\n      - veralteter Eintrag\n",
+        encoding="utf-8",
+    )
+    result = build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    stale = result.report.open_items[1]
+    assert stale.libraries == []
+    html = (tmp_path / "compliance" / "compliance-report.html").read_text(encoding="utf-8")
+    assert "Keine Libraries betroffen" in html
+
+
+def test_open_items_apply_to_ignored_components(tmp_path: Path) -> None:
+    sbom, policy = _open_items_fixture(
+        tmp_path,
+        "ignored_components:\n  - match: pkg:maven/jrt-fs/*\n    justification: zurückgestellt\n",
+    )
+    result = build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    assert result.report.ignored[0].libraries  # ignored…
+    assert result.report.open_items[0].libraries  # …but still documented
+
+
+def test_open_items_requires_done_or_open() -> None:
+    import pytest as _pytest
+
+    from lcg.models import OpenItemRule
+
+    with _pytest.raises(ValueError):
+        OpenItemRule(match="x", done=[], open=[])
+
+
+def test_open_items_in_enriched_sbom(tmp_path: Path) -> None:
+    sbom, policy = _open_items_fixture(tmp_path)
+    build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    enriched = json.loads((tmp_path / "compliance" / "sbom.enriched.cdx.json").read_text())
+    props = {
+        p["name"]: p["value"]
+        for p in enriched["components"][0]["properties"]
+        if p["name"].startswith("lcg:")
+    }
+    assert json.loads(props["lcg:open-items"]) == ["Quelltext-Angebot beschaffen"]
+    assert json.loads(props["lcg:open-items-done"]) == ["Lizenz kuratiert"]
+    assert props["lcg:open-items-match"] == "pkg:maven/jrt-fs/jrt-fs@25.0.5.1"
+    assert props["lcg:open-items-note"] == "Teil der OpenJDK-Laufzeit."
+
+
+def test_open_items_enrichment_does_not_leak_across_versions(tmp_path: Path) -> None:
+    """A rule matching foo@1.0 must not annotate foo@2.0 in the enriched SBOM."""
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "foo",
+                "version": "1.0",
+                "licenses": [{"license": {"id": "MIT"}}],
+            },
+            {
+                "type": "library",
+                "name": "foo",
+                "version": "2.0",
+                "licenses": [{"license": {"id": "MIT"}}],
+            },
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\nversion: '1'\n"
+        "allowed_licenses:\n  - id: MIT\n"
+        "require_license_texts: false\n"
+        "open_items:\n"
+        "  - match: foo@1.0\n"
+        "    open:\n      - nur für 1.0\n",
+        encoding="utf-8",
+    )
+    build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    enriched = json.loads((tmp_path / "compliance" / "sbom.enriched.cdx.json").read_text())
+    per_version = {}
+    for entry in enriched["components"]:
+        per_version[entry["version"]] = {
+            p["name"] for p in entry.get("properties", []) if p["name"].startswith("lcg:open-items")
+        }
+    assert per_version["1.0"]
+    assert not per_version["2.0"]
