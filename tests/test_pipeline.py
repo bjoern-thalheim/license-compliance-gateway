@@ -93,9 +93,12 @@ def test_aliased_token_inside_conjunction_resolves(aliases: dict[str, str]) -> N
         ]
     }
     [item] = resolve(components_of(document), [], aliases)
-    assert item.normalized_expression == "BSD-2-Clause AND CC0-1.0"
-    assert item.effective_licenses == ["BSD-2-Clause", "CC0-1.0"]
-    assert not item.needs_decision
+    # CycloneDX license arrays are a license choice (OR) — HdrHistogram is
+    # dual-licensed, so a documented decision is required; the aliased URL
+    # token inside the array still resolves.
+    assert item.normalized_expression == "BSD-2-Clause OR CC0-1.0"
+    assert item.effective_licenses == []
+    assert item.needs_decision
 
 
 def test_choice_without_decision_is_an_error(
@@ -1708,3 +1711,79 @@ def test_digit_extension_is_version_noise_not_document(tmp_path: Path) -> None:
         PackInputs(sbom=sbom, policy=policy, license_texts=texts), tmp_path / "compliance"
     )
     assert FindingCode.LICENSE_TEXT_MISSING in {f.code for f in result.report.findings}
+
+
+def test_license_array_entries_are_a_choice(tmp_path: Path) -> None:
+    """Logback shape: [EPL-2.0, LGPL-2.1-or-later] as separate entries means
+    dual licensing — the pipeline must demand a decision, not require both."""
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "logback-classic",
+                "version": "1.6.6",
+                "purl": "pkg:maven/ch.qos.logback/logback-classic@1.6.6",
+                "licenses": [
+                    {"license": {"id": "EPL-2.0"}},
+                    {"license": {"id": "LGPL-2.1-or-later"}},
+                ],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\nversion: '1'\nallowed_licenses:\n  - id: EPL-2.0\nrequire_license_texts: false\n",
+        encoding="utf-8",
+    )
+    result = build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    codes = {f.code for f in result.report.findings}
+    assert FindingCode.DECISION_REQUIRED in codes
+    assert FindingCode.LICENSE_NOT_ALLOWED not in codes
+
+    decisions = tmp_path / "decisions"
+    decisions.mkdir()
+    (decisions / "logback.yaml").write_text(
+        'component: "pkg:maven/ch.qos.logback/logback-classic@1.6.6"\n'
+        'expression: "EPL-2.0 OR LGPL-2.1-or-later"\n'
+        'chosen: "EPL-2.0"\n'
+        'rationale: "EPL-2.0 ist schwaches Copyleft und unternehmenstauglich."\n'
+        'decided_by: "test"\n',
+        encoding="utf-8",
+    )
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, decisions=decisions), tmp_path / "compliance"
+    )
+    assert result.passed, [f.message for f in result.report.findings]
+    item = result.report.components[0]
+    assert item.effective_licenses == ["EPL-2.0"]
+
+
+def test_and_expression_stays_cumulative(tmp_path: Path) -> None:
+    """Cumulative licensing expressed as SPDX expression keeps requiring all ids."""
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "cumulative",
+                "version": "1.0",
+                "licenses": [{"expression": "MIT AND BSD-3-Clause"}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\nversion: '1'\nallowed_licenses:\n  - id: MIT\nrequire_license_texts: false\n",
+        encoding="utf-8",
+    )
+    result = build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    # BSD-3-Clause is not whitelisted and there is no choice to escape it.
+    assert FindingCode.LICENSE_NOT_ALLOWED in {f.code for f in result.report.findings}
+    assert FindingCode.DECISION_REQUIRED not in {f.code for f in result.report.findings}

@@ -64,12 +64,17 @@ werden.
 "licenses": [{"expression": "MIT OR Apache-2.0"}]          // -> "MIT OR Apache-2.0"
 "licenses": [{"license": {"id": "MIT"}}]                   // -> "MIT"
 "licenses": [{"license": {"id": "MIT"}},
-             {"license": {"id": "BSD-3-Clause"}}]          // -> "MIT AND BSD-3-Clause"
+             {"license": {"id": "BSD-3-Clause"}}]          // -> "MIT OR BSD-3-Clause"
+"licenses": [{"expression": "MIT AND BSD-3-Clause"}]       // -> "MIT AND BSD-3-Clause"
 ```
 
-Die letzte Zeile ist eine inhaltliche Entscheidung: Mehrere einzeln gelistete
-Lizenzen gelten **alle**, also `AND`. Eine Wahlmöglichkeit kann CycloneDX nur
-als `expression` ausdrücken.
+Die zweite Zeile folgt der CycloneDX-Semantik: Das Lizenz-Array ist eine
+*License Choice* — einzeln gelistete Lizenzen sind **Alternativen** (`OR`),
+der übliche Fall dual-lizenzierter Komponenten (Maven-POMs listen genau so
+alternative Lizenzen). Kumulative Lizenzierung (`AND`) ist als Liste nicht
+ausdrückbar und gehört in eine SPDX-`expression`. Erzeugt ein Werkzeug
+kumulative Lizenzen fälschlich als Einzeleinträge, korrigiert die
+**Kuratierung** die Daten — nicht die Interpretation.
 
 ### Schritt 2 – `licenses.py`: SPDX normalisieren
 
