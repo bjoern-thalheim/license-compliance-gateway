@@ -1661,3 +1661,30 @@ def test_non_utf8_license_text_does_not_crash(tmp_path: Path) -> None:
     )
     assert result.passed, [f.message for f in result.report.findings]
     assert (tmp_path / "compliance" / "licenses" / "X11.html").is_file()
+
+
+def test_version_continuation_file_not_matched_for_earlier_version(tmp_path: Path) -> None:
+    """lib@1.0.1.md must not serve as the license text of lib@1.0."""
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "lib",
+                "version": "1.0",
+                "licenses": [{"license": {"id": "X11"}}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    texts = tmp_path / "texts"
+    texts.mkdir()
+    (texts / "lib@1.0.1.md").write_text("newer release terms", encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text("name: t\nversion: '1'\nallowed_licenses:\n  - id: X11\n", encoding="utf-8")
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, license_texts=texts), tmp_path / "compliance"
+    )
+    assert FindingCode.LICENSE_TEXT_MISSING in {f.code for f in result.report.findings}
