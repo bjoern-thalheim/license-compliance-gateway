@@ -154,7 +154,7 @@ def _build(
             _write(
                 output_dir,
                 "sbom.enriched.cdx.json",
-                json.dumps(_enrich(document, resolved), indent=2) + "\n",
+                json.dumps(_enrich(document, resolved, report), indent=2) + "\n",
             ),
         ]
         for file_name, text in sorted(texts.items()):
@@ -308,7 +308,9 @@ def _gather_attributions(
     return attributions
 
 
-def _enrich(document: dict[str, Any], resolved: list[ResolvedComponent]) -> dict[str, Any]:
+def _enrich(
+    document: dict[str, Any], resolved: list[ResolvedComponent], report: ComplianceReport
+) -> dict[str, Any]:
     """Annotate the SBOM with the effective licenses and decision references."""
     by_key = {item.component.key: item for item in resolved}
     enriched: dict[str, Any] = json.loads(json.dumps(document))
@@ -345,6 +347,16 @@ def _enrich(document: dict[str, Any], resolved: list[ResolvedComponent]) -> dict
                 properties.append(
                     {"name": "lcg:decision-rationale", "value": item.decision.rationale}
                 )
+        for application in report.open_items:
+            keys = {(lib.purl or lib.name) for lib in application.libraries}
+            if key in keys or item.component.key in keys or item.component.name in keys:
+                properties.append(
+                    {"name": "lcg:open-items", "value": "; ".join(application.open) or "(keine)"}
+                )
+                if application.done:
+                    properties.append(
+                        {"name": "lcg:open-items-done", "value": "; ".join(application.done)}
+                    )
     return enriched
 
 
