@@ -1377,7 +1377,9 @@ def test_license_text_accepts_markdown(tmp_path: Path) -> None:
     sbom.write_text(json.dumps(document), encoding="utf-8")
     texts = tmp_path / "texts"
     texts.mkdir()
-    (texts / "FSL-1.1-ALv2.md").write_text("# Functional Source License\n\nmarkdown text", encoding="utf-8")
+    (texts / "FSL-1.1-ALv2.md").write_text(
+        "# Functional Source License\n\nmarkdown text", encoding="utf-8"
+    )
     policy = tmp_path / "policy.yaml"
     policy.write_text(
         "name: t\nversion: '1'\nallowed_licenses:\n  - id: FSL-1.1-ALv2\n",
