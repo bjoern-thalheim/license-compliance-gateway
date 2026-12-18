@@ -12,7 +12,7 @@ Nutzbar als CLI (CI-Gate) und als zustandsloser HTTP-Service (Container, k8s).
 SBOM (CycloneDX JSON)
   + policy.yaml         Whitelist erlaubter Lizenzen/Bibliotheken, Denylist, Schweregrade
   + decisions/*.yaml    Entscheidungen für Multi-/Dual-Lizenz-Bibliotheken
-  + license-texts/      Lizenztexte (<SPDX-ID>.txt oder <komponente>.txt)
+  + license-texts/      Lizenztexte (<SPDX-ID>.txt|.md oder <komponente>.txt|.md)
   + notices/            Attributionen, wenn nicht in der SBOM enthalten
         |
         v
@@ -31,7 +31,7 @@ SBOM (CycloneDX JSON)
 | `sbom.cdx.json` | unveränderte Quell-SBOM |
 | `sbom.enriched.cdx.json` | SBOM mit effektiven Lizenzen und Entscheidungs-Referenzen |
 | `THIRD-PARTY-NOTICES.md` | Attributionen |
-| `licenses/<SPDX-ID>.txt` | erforderliche Lizenztexte |
+| `licenses/<SPDX-ID>.txt` / `.md` | erforderliche Lizenztexte |
 | `decisions.md` | dokumentierte Multi-Lizenz-Entscheidungen |
 | `compliance-report.json` | maschinenlesbarer Nachweis (Findings, Policy, Versionen) |
 | `compliance-report.html` | menschenlesbarer Nachweis |
@@ -229,6 +229,15 @@ Der HTML-Report dokumentiert jede Regel mit Begründung und allen betroffenen
 Libraries in einem eigenen Abschnitt „Ignorierte Libraries" — auch Regeln
 ohne Treffer. Vorrang: `denied_components` und `allowed_components`
 schlagen die Ignorierregel (siehe ADR 0006 und 0007).
+
+## Lizenztexte als .txt oder .md
+
+Lizenztexte liegen im Verzeichnis `--license-texts` entweder
+komponentenspezifisch (`<komponenten-key>.txt|.md`) oder geteilt pro
+Lizenz (`<SPDX-ID>.txt|.md`). Markdown ist zugelassen, weil manche
+Lizenzen als Markdown vorliegen (z. B. das FSL-1.1-Template). Suchreihenfolge:
+komponentenspezifisch vor geteilt, innerhalb derselben Stufe `.txt` vor `.md`.
+Die Datei landet mit ihrer ursprünglichen Endung in `licenses/` im Paket.
 
 ## Copyleft: Quelltext-Artefakte ins Paket
 

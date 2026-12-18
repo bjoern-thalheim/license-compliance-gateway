@@ -261,9 +261,9 @@ def _gather_license_texts(
             rule = policy.license_rule(license_id)
             if rule is not None and not rule.requires_license_text:
                 continue
-            text = collect.find_license_text(license_id, item, texts_dir)
+            text, ext = collect.find_license_text(license_id, item, texts_dir)
             if text:
-                texts[f"{collect.safe_name(license_id)}.txt"] = text
+                texts[f"{collect.safe_name(license_id)}{ext}"] = text
             elif policy.require_license_texts:
                 report.findings.append(
                     Finding(

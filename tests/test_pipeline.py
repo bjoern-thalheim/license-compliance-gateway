@@ -1356,3 +1356,69 @@ def test_standalone_exception_is_no_license_candidate(tmp_path: Path) -> None:
     assert not result.report.ignored[0].libraries
     assert FindingCode.LICENSE_NOT_ALLOWED in {f.code for f in result.report.findings}
     assert not result.passed
+
+
+def test_license_text_accepts_markdown(tmp_path: Path) -> None:
+    """License texts may be Markdown files (e. g. the FSL template)."""
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "fsl-lib",
+                "version": "1.0",
+                "purl": "pkg:pypi/fsl-lib@1.0",
+                "licenses": [{"license": {"id": "FSL-1.1-ALv2"}}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    texts = tmp_path / "texts"
+    texts.mkdir()
+    (texts / "FSL-1.1-ALv2.md").write_text("# Functional Source License\n\nmarkdown text", encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\nversion: '1'\nallowed_licenses:\n  - id: FSL-1.1-ALv2\n",
+        encoding="utf-8",
+    )
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, license_texts=texts), tmp_path / "compliance"
+    )
+    assert result.passed, [f.message for f in result.report.findings]
+    package_text = (tmp_path / "compliance" / "licenses" / "FSL-1.1-ALv2.md").read_text()
+    assert "markdown text" in package_text
+    manifest = json.loads((tmp_path / "compliance" / "manifest.json").read_text())
+    assert "licenses/FSL-1.1-ALv2.md" in manifest["files"]
+
+
+def test_txt_wins_over_md_for_same_license(tmp_path: Path) -> None:
+    """Within one specificity level an existing .txt stays authoritative."""
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "duo",
+                "version": "1.0",
+                "purl": "pkg:pypi/duo@1.0",
+                "licenses": [{"license": {"id": "MIT"}}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    texts = tmp_path / "texts"
+    texts.mkdir()
+    (texts / "MIT.txt").write_text("txt version", encoding="utf-8")
+    (texts / "MIT.md").write_text("md version", encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text("name: t\nversion: '1'\nallowed_licenses:\n  - id: MIT\n", encoding="utf-8")
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, license_texts=texts), tmp_path / "compliance"
+    )
+    assert result.passed
+    assert (tmp_path / "compliance" / "licenses" / "MIT.txt").read_text() == "txt version"
+    assert not (tmp_path / "compliance" / "licenses" / "MIT.md").exists()
