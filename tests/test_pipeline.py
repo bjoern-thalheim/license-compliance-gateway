@@ -1603,7 +1603,7 @@ def test_license_text_accepts_any_extension(tmp_path: Path) -> None:
     assert (tmp_path / "compliance" / "licenses" / "X11.html").is_file()
 
 
-def _x11_fixture(tmp_path: Path, filenames: dict[str, str | bytes]) -> Path:
+def _x11_fixture(tmp_path: Path, filenames: dict[str, str | bytes]) -> tuple[Path, Path, Path]:
     document = {
         "bomFormat": "CycloneDX",
         "specVersion": "1.5",
