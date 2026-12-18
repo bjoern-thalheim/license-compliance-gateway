@@ -1787,3 +1787,29 @@ def test_and_expression_stays_cumulative(tmp_path: Path) -> None:
     # BSD-3-Clause is not whitelisted and there is no choice to escape it.
     assert FindingCode.LICENSE_NOT_ALLOWED in {f.code for f in result.report.findings}
     assert FindingCode.DECISION_REQUIRED not in {f.code for f in result.report.findings}
+
+
+def test_reordered_license_array_yields_same_expression() -> None:
+    """Same licenses in different array order must produce identical output,
+    so upstream reordering never invalidates an existing decision."""
+
+    def entry(order: list[str]) -> dict[str, Any]:
+        return {
+            "type": "library",
+            "name": "x",
+            "version": "1.0",
+            "licenses": [{"license": {"id": i}} for i in order],
+        }
+
+    a = components_of({"components": [entry(["LGPL-2.1-or-later", "EPL-2.0"])]})
+    b = components_of({"components": [entry(["EPL-2.0", "LGPL-2.1-or-later"])]})
+    assert a[0].license_expression == b[0].license_expression
+
+
+def test_blank_chosen_is_rejected() -> None:
+    """A decision with a blank chosen license must not pass validation —
+    otherwise license_ids('') is empty and vacuously 'offered'."""
+    with pytest.raises(ValidationError):
+        Decision.model_validate(
+            {"component": "x", "expression": "MIT OR Apache-2.0", "chosen": "  "}
+        )
