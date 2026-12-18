@@ -1688,3 +1688,23 @@ def test_version_continuation_file_not_matched_for_earlier_version(tmp_path: Pat
         PackInputs(sbom=sbom, policy=policy, license_texts=texts), tmp_path / "compliance"
     )
     assert FindingCode.LICENSE_TEXT_MISSING in {f.code for f in result.report.findings}
+
+
+def test_bare_trailing_dot_file_does_not_crash(tmp_path: Path) -> None:
+    """A file named exactly ``X11.`` must not raise; the .txt beside it wins."""
+    sbom, texts, policy = _x11_fixture(tmp_path, {"X11.": "odd", "X11.txt": "real text"})
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, license_texts=texts), tmp_path / "compliance"
+    )
+    assert result.passed
+    assert (tmp_path / "compliance" / "licenses" / "X11.txt").read_text() == "real text"
+
+
+def test_digit_extension_allowed_for_license_id(tmp_path: Path) -> None:
+    """License ids have no version continuation: X11.7 is a valid text file."""
+    sbom, texts, policy = _x11_fixture(tmp_path, {"X11.7": "digit ext"})
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, license_texts=texts), tmp_path / "compliance"
+    )
+    assert result.passed, [f.message for f in result.report.findings]
+    assert (tmp_path / "compliance" / "licenses" / "X11.7").is_file()

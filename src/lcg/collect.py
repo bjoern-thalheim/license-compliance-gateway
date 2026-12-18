@@ -73,16 +73,25 @@ def _text_extensions(texts_dir: Path, stem: str) -> list[str]:
     if not texts_dir.is_dir():
         return []
     prefix = stem + "."
+    # Version continuations start with a digit: lib@1.0.1.md belongs to
+    # lib@1.0.1, not lib@1.0 — silently accepting it would label one
+    # release's terms as another's. The guard applies to component keys
+    # (they carry @version) only; license ids have no version continuation,
+    # and compound template names start with a letter (.template.md).
+    versioned = "@" in stem
+
+    def matches(candidate: Path) -> bool:
+        if not candidate.is_file() or not candidate.name.startswith(prefix):
+            return False
+        rest = candidate.name[len(prefix) :]
+        if not rest:
+            return True  # bare trailing dot — odd, but the user's file
+        return not (versioned and rest[0].isdigit())
+
     found = sorted(
         candidate.name[len(prefix) - 1 :]  # keep the leading dot
         for candidate in texts_dir.iterdir()
-        if candidate.is_file()
-        and candidate.name.startswith(prefix)
-        # Version continuations start with a digit: lib@1.0.1.md belongs to
-        # lib@1.0.1, not lib@1.0 — silently accepting it would label one
-        # release's terms as another's. Compound template names start with
-        # a letter (.template.md) and stay matched.
-        and not candidate.name[len(prefix)].isdigit()
+        if matches(candidate)
     )
     return [e for e in (".txt", ".md") if e in found] + [
         e for e in found if e not in (".txt", ".md")
