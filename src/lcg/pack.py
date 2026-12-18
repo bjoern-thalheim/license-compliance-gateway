@@ -154,7 +154,7 @@ def _build(
             _write(
                 output_dir,
                 "sbom.enriched.cdx.json",
-                json.dumps(_enrich(document, resolved), indent=2) + "\n",
+                json.dumps(_enrich(document, resolved, report), indent=2) + "\n",
             ),
         ]
         for file_name, text in sorted(texts.items()):
@@ -308,7 +308,9 @@ def _gather_attributions(
     return attributions
 
 
-def _enrich(document: dict[str, Any], resolved: list[ResolvedComponent]) -> dict[str, Any]:
+def _enrich(
+    document: dict[str, Any], resolved: list[ResolvedComponent], report: ComplianceReport
+) -> dict[str, Any]:
     """Annotate the SBOM with the effective licenses and decision references."""
     by_key = {item.component.key: item for item in resolved}
     enriched: dict[str, Any] = json.loads(json.dumps(document))
@@ -345,6 +347,24 @@ def _enrich(document: dict[str, Any], resolved: list[ResolvedComponent]) -> dict
                 properties.append(
                     {"name": "lcg:decision-rationale", "value": item.decision.rationale}
                 )
+        for application in report.open_items:
+            # Exact tuple comparison: the libraries were copied from precisely
+            # these fields, so a rule matching one version must not annotate
+            # same-named siblings of other versions.
+            libs = {(lib.name, lib.version, lib.purl) for lib in application.libraries}
+            if (item.component.name, item.component.version, item.component.purl) not in libs:
+                continue
+            # JSON-encoded arrays: a task containing a semicolon must stay
+            # distinguishable from two tasks, and the note/match selector
+            # belong to the record.
+            properties.append({"name": "lcg:open-items-match", "value": application.match})
+            properties.append({"name": "lcg:open-items", "value": json.dumps(application.open)})
+            if application.done:
+                properties.append(
+                    {"name": "lcg:open-items-done", "value": json.dumps(application.done)}
+                )
+            if application.note:
+                properties.append({"name": "lcg:open-items-note", "value": application.note})
     return enriched
 
 

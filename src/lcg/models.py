@@ -124,6 +124,8 @@ class Policy(BaseModel):
     Precedence: a component matched by ``denied_components`` or
     ``allowed_components`` is never ignored — the explicit veto and the
     documented approval both outrank the deferral."""
+    open_items: list[OpenItemRule] = Field(default_factory=list)
+    """Structured open/done clarification state per component (documentation)."""
     require_license_texts: bool = True
     require_attributions: bool = False
 
@@ -193,6 +195,32 @@ class IgnoredComponentRule(BaseModel):
             if not any(license_glob_matches(self.license, license_id) for license_id in ids):
                 return False
         return True
+
+
+class OpenItemRule(BaseModel):
+    """Structured documentation of what is clarified and what is still open
+    for a component — pure documentation, no effect on the evaluation.
+
+    Compliance clarification is a multi-step process (license curated,
+    attribution in place, source offer still missing, ...). ``done`` and
+    ``open`` record both sides per component, so nothing rests on memory
+    outside the tool. Entries can also cover components excluded through
+    ignore rules: the deferred GPL system libraries are exactly the case.
+    """
+
+    match: NonBlankStr
+    done: list[str] = Field(default_factory=list)
+    open: list[str] = Field(default_factory=list)
+    note: str = ""
+
+    @model_validator(mode="after")
+    def _at_least_one_item(self) -> OpenItemRule:
+        if not self.done and not self.open:
+            raise ValueError("an open_items entry needs at least one done or open item")
+        return self
+
+    def matches(self, component: Component) -> bool:
+        return ComponentRule(match=self.match).matches(component)
 
 
 def license_glob_matches(pattern: str, license_id: str) -> bool:
@@ -287,6 +315,16 @@ class IgnoreApplication(BaseModel):
     libraries: list[IgnoredLibrary] = Field(default_factory=list)
 
 
+class OpenItemApplication(BaseModel):
+    """How one open_items entry applied: the entry and its matched libraries."""
+
+    match: str
+    done: list[str] = Field(default_factory=list)
+    open: list[str] = Field(default_factory=list)
+    note: str = ""
+    libraries: list[IgnoredLibrary] = Field(default_factory=list)
+
+
 class ComplianceReport(BaseModel):
     """Machine readable result — the evidence of the compliance check."""
 
@@ -299,6 +337,8 @@ class ComplianceReport(BaseModel):
     findings: list[Finding]
     ignored: list[IgnoreApplication] = Field(default_factory=list)
     """One entry per configured ignore rule, including rules without hits."""
+    open_items: list[OpenItemApplication] = Field(default_factory=list)
+    """One entry per configured open_items entry, including entries without hits."""
 
     @property
     def errors(self) -> list[Finding]:

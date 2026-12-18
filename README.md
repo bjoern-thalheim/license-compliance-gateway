@@ -230,6 +230,33 @@ Libraries in einem eigenen Abschnitt „Ignorierte Libraries" — auch Regeln
 ohne Treffer. Vorrang: `denied_components` und `allowed_components`
 schlagen die Ignorierregel (siehe ADR 0006 und 0007).
 
+## Offene Klärungspunkte (open_items)
+
+Die Klärung einer Komponente ist oft ein Prozess über mehrere Teilschritte.
+`open_items` in der policy.yaml dokumentiert strukturiert, was bereits
+geklärt ist und was noch offen ist — reine Dokumentation, keine Bewertung:
+
+```yaml
+open_items:
+  - match: pkg:maven/jrt-fs/jrt-fs@25.0.5.1
+    done:
+      - "Lizenz kuratiert (GPL-2.0-only WITH Classpath-exception-2.0)"
+      - "Attribution hinterlegt"
+    open:
+      - "Quelltext-Angebot beschaffen (OpenJDK-SRPM)"
+      - "finale rechtliche Bewertung"
+    note: "Teil der OpenJDK-Laufzeit, keine App-Dependency."
+```
+
+Der HTML-Report zeigt pro Eintrag erledigte und offene Punkte samt den
+betroffenen Libraries; Einträge ohne Treffer bleiben als „Keine Libraries
+betroffen" sichtbar (veraltete Einträge fallen auf). Die Information liegt
+auch maschinenlesbar im JSON-Report und als `lcg:open-items`-Properties in
+der angereicherten SBOM. Das Matching gilt auch für durch Ignorierregeln
+ausgenommene Komponenten — gerade für pauschal zurückgestellte Gruppen
+(z. B. GPL-OS-Dependencies) ist damit festgehalten, welche Einzelprüfungen
+noch ausstehen.
+
 ## Copyleft: Quelltext-Artefakte ins Paket
 
 Copyleft-Lizenzen (z. B. GPL-2.0-only) verlangen bei Weitergabe ein
