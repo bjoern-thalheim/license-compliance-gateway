@@ -230,14 +230,15 @@ Libraries in einem eigenen Abschnitt „Ignorierte Libraries" — auch Regeln
 ohne Treffer. Vorrang: `denied_components` und `allowed_components`
 schlagen die Ignorierregel (siehe ADR 0006 und 0007).
 
-## Lizenztexte als .txt oder .md
+## Lizenztexte in beliebigem Format
 
 Lizenztexte liegen im Verzeichnis `--license-texts` entweder
-komponentenspezifisch (`<komponenten-key>.txt|.md`) oder geteilt pro
-Lizenz (`<SPDX-ID>.txt|.md`). Markdown ist zugelassen, weil manche
-Lizenzen als Markdown vorliegen (z. B. das FSL-1.1-Template). Suchreihenfolge:
-komponentenspezifisch vor geteilt, innerhalb derselben Stufe `.txt` vor `.md`.
-Die Datei landet mit ihrer ursprünglichen Endung in `licenses/` im Paket.
+komponentenspezifisch (`<komponenten-key>.<endung>`) oder geteilt pro
+Lizenz (`<SPDX-ID>.<endung>`). Das Format ist frei — `.txt`, `.md`, `.html`
+oder was auch immer der Lizenzgeber veröffentlicht (z. B. das FSL-1.1-Template
+als Markdown). Suchreihenfolge: komponentenspezifisch vor geteilt, innerhalb
+derselben Stufe `.txt` und `.md` zuerst, danach alphabetisch. Die Datei landet
+mit ihrer ursprünglichen Endung in `licenses/` im Paket.
 
 ## Offene Klärungspunkte (open_items)
 

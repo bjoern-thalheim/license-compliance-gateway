@@ -1572,3 +1572,32 @@ def test_open_items_enrichment_does_not_leak_across_versions(tmp_path: Path) -> 
         }
     assert per_version["1.0"]
     assert not per_version["2.0"]
+
+
+def test_license_text_accepts_any_extension(tmp_path: Path) -> None:
+    """No format constraints: e. g. an HTML license text is picked up as-is."""
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "html-lic",
+                "version": "1.0",
+                "purl": "pkg:pypi/html-lic@1.0",
+                "licenses": [{"license": {"id": "X11"}}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    texts = tmp_path / "texts"
+    texts.mkdir()
+    (texts / "X11.html").write_text("<html><body>x11 license</body></html>", encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text("name: t\nversion: '1'\nallowed_licenses:\n  - id: X11\n", encoding="utf-8")
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, license_texts=texts), tmp_path / "compliance"
+    )
+    assert result.passed, [f.message for f in result.report.findings]
+    assert (tmp_path / "compliance" / "licenses" / "X11.html").is_file()
