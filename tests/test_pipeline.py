@@ -1700,11 +1700,11 @@ def test_bare_trailing_dot_file_does_not_crash(tmp_path: Path) -> None:
     assert (tmp_path / "compliance" / "licenses" / "X11.txt").read_text() == "real text"
 
 
-def test_digit_extension_allowed_for_license_id(tmp_path: Path) -> None:
-    """License ids have no version continuation: X11.7 is a valid text file."""
+def test_digit_extension_is_version_noise_not_document(tmp_path: Path) -> None:
+    """A digit-leading suffix is version noise for any stem: LicenseRef-Acme.2.md
+    is no evidence for LicenseRef-Acme, X11.7 none for X11."""
     sbom, texts, policy = _x11_fixture(tmp_path, {"X11.7": "digit ext"})
     result = build_package(
         PackInputs(sbom=sbom, policy=policy, license_texts=texts), tmp_path / "compliance"
     )
-    assert result.passed, [f.message for f in result.report.findings]
-    assert (tmp_path / "compliance" / "licenses" / "X11.7").is_file()
+    assert FindingCode.LICENSE_TEXT_MISSING in {f.code for f in result.report.findings}
