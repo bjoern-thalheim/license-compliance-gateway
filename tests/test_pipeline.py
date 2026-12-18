@@ -495,13 +495,13 @@ def test_failed_rebuild_leaves_previous_package_intact(tmp_path: Path) -> None:
     inputs = PackInputs(sbom=sbom, policy=policy, license_texts=texts_dir)
     build_package(inputs, output)
     manifest_before = (output / "manifest.json").read_bytes()
-    # Kaputter Input: nicht-UTF-8 Lizenztext — der Rebuild wirft, aber das
+    # Kaputter Input: unleserbarer Lizenztext — der Rebuild wirft, aber das
     # alte Paket muss unangetastet bleiben.
-    (texts_dir / "MIT.txt").write_bytes(b"\xff\xfe")
+    (texts_dir / "MIT.txt").chmod(0o000)
     try:
         build_package(inputs, output)
         raise AssertionError("erwartete einen Fehler beim Lesen des Lizenztexts")
-    except UnicodeDecodeError:
+    except PermissionError:
         pass
     assert (output / "manifest.json").read_bytes() == manifest_before
     assert (output / "licenses" / "MIT.txt").read_text(encoding="utf-8") == "MIT text"
@@ -1358,6 +1358,74 @@ def test_standalone_exception_is_no_license_candidate(tmp_path: Path) -> None:
     assert not result.passed
 
 
+def test_license_text_accepts_markdown(tmp_path: Path) -> None:
+    """License texts may be Markdown files (e. g. the FSL template)."""
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "fsl-lib",
+                "version": "1.0",
+                "purl": "pkg:pypi/fsl-lib@1.0",
+                "licenses": [{"license": {"id": "FSL-1.1-ALv2"}}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    texts = tmp_path / "texts"
+    texts.mkdir()
+    (texts / "FSL-1.1-ALv2.md").write_text(
+        "# Functional Source License\n\nmarkdown text", encoding="utf-8"
+    )
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\nversion: '1'\nallowed_licenses:\n  - id: FSL-1.1-ALv2\n",
+        encoding="utf-8",
+    )
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, license_texts=texts), tmp_path / "compliance"
+    )
+    assert result.passed, [f.message for f in result.report.findings]
+    package_text = (tmp_path / "compliance" / "licenses" / "FSL-1.1-ALv2.md").read_text()
+    assert "markdown text" in package_text
+    manifest = json.loads((tmp_path / "compliance" / "manifest.json").read_text())
+    assert "licenses/FSL-1.1-ALv2.md" in manifest["files"]
+
+
+def test_txt_wins_over_md_for_same_license(tmp_path: Path) -> None:
+    """Within one specificity level an existing .txt stays authoritative."""
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "duo",
+                "version": "1.0",
+                "purl": "pkg:pypi/duo@1.0",
+                "licenses": [{"license": {"id": "MIT"}}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    texts = tmp_path / "texts"
+    texts.mkdir()
+    (texts / "MIT.txt").write_text("txt version", encoding="utf-8")
+    (texts / "MIT.md").write_text("md version", encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text("name: t\nversion: '1'\nallowed_licenses:\n  - id: MIT\n", encoding="utf-8")
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, license_texts=texts), tmp_path / "compliance"
+    )
+    assert result.passed
+    assert (tmp_path / "compliance" / "licenses" / "MIT.txt").read_text() == "txt version"
+    assert not (tmp_path / "compliance" / "licenses" / "MIT.md").exists()
+
+
 def _open_items_fixture(tmp_path: Path, extra_policy: str = "") -> tuple[Path, Path]:
     document = {
         "bomFormat": "CycloneDX",
@@ -1504,3 +1572,139 @@ def test_open_items_enrichment_does_not_leak_across_versions(tmp_path: Path) -> 
         }
     assert per_version["1.0"]
     assert not per_version["2.0"]
+
+
+def test_license_text_accepts_any_extension(tmp_path: Path) -> None:
+    """No format constraints: e. g. an HTML license text is picked up as-is."""
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "html-lic",
+                "version": "1.0",
+                "purl": "pkg:pypi/html-lic@1.0",
+                "licenses": [{"license": {"id": "X11"}}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    texts = tmp_path / "texts"
+    texts.mkdir()
+    (texts / "X11.html").write_text("<html><body>x11 license</body></html>", encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text("name: t\nversion: '1'\nallowed_licenses:\n  - id: X11\n", encoding="utf-8")
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, license_texts=texts), tmp_path / "compliance"
+    )
+    assert result.passed, [f.message for f in result.report.findings]
+    assert (tmp_path / "compliance" / "licenses" / "X11.html").is_file()
+
+
+def _x11_fixture(tmp_path: Path, filenames: dict[str, str | bytes]) -> tuple[Path, Path, Path]:
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "lic",
+                "version": "1.0",
+                "purl": "pkg:pypi/lic@1.0",
+                "licenses": [{"license": {"id": "X11"}}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    texts = tmp_path / "texts"
+    texts.mkdir()
+    for name, content in filenames.items():
+        target = texts / name
+        if isinstance(content, bytes):
+            target.write_bytes(content)
+        else:
+            target.write_text(content, encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text("name: t\nversion: '1'\nallowed_licenses:\n  - id: X11\n", encoding="utf-8")
+    return sbom, texts, policy
+
+
+def test_missing_license_texts_dir_is_finding_not_crash(tmp_path: Path) -> None:
+    sbom, texts, policy = _x11_fixture(tmp_path, {})
+    import shutil
+
+    shutil.rmtree(texts)
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, license_texts=texts), tmp_path / "compliance"
+    )
+    assert FindingCode.LICENSE_TEXT_MISSING in {f.code for f in result.report.findings}
+
+
+def test_compound_template_extension_is_found(tmp_path: Path) -> None:
+    """The real-world FSL file name: FSL-1.1-ALv2.template.md must match FSL-1.1-ALv2-style ids."""
+    sbom, texts, policy = _x11_fixture(tmp_path, {"X11.template.md": "template text"})
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, license_texts=texts), tmp_path / "compliance"
+    )
+    assert result.passed, [f.message for f in result.report.findings]
+    assert (tmp_path / "compliance" / "licenses" / "X11.template.md").is_file()
+
+
+def test_non_utf8_license_text_does_not_crash(tmp_path: Path) -> None:
+    content = b"<html>windows-1252: \xe4\xf6\xfc</html>"
+    sbom, texts, policy = _x11_fixture(tmp_path, {"X11.html": content})
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, license_texts=texts), tmp_path / "compliance"
+    )
+    assert result.passed, [f.message for f in result.report.findings]
+    assert (tmp_path / "compliance" / "licenses" / "X11.html").is_file()
+
+
+def test_version_continuation_file_not_matched_for_earlier_version(tmp_path: Path) -> None:
+    """lib@1.0.1.md must not serve as the license text of lib@1.0."""
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "lib",
+                "version": "1.0",
+                "licenses": [{"license": {"id": "X11"}}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    texts = tmp_path / "texts"
+    texts.mkdir()
+    (texts / "lib@1.0.1.md").write_text("newer release terms", encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text("name: t\nversion: '1'\nallowed_licenses:\n  - id: X11\n", encoding="utf-8")
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, license_texts=texts), tmp_path / "compliance"
+    )
+    assert FindingCode.LICENSE_TEXT_MISSING in {f.code for f in result.report.findings}
+
+
+def test_bare_trailing_dot_file_does_not_crash(tmp_path: Path) -> None:
+    """A file named exactly ``X11.`` must not raise; the .txt beside it wins."""
+    sbom, texts, policy = _x11_fixture(tmp_path, {"X11.": "odd", "X11.txt": "real text"})
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, license_texts=texts), tmp_path / "compliance"
+    )
+    assert result.passed
+    assert (tmp_path / "compliance" / "licenses" / "X11.txt").read_text() == "real text"
+
+
+def test_digit_extension_is_version_noise_not_document(tmp_path: Path) -> None:
+    """A digit-leading suffix is version noise for any stem: LicenseRef-Acme.2.md
+    is no evidence for LicenseRef-Acme, X11.7 none for X11."""
+    sbom, texts, policy = _x11_fixture(tmp_path, {"X11.7": "digit ext"})
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, license_texts=texts), tmp_path / "compliance"
+    )
+    assert FindingCode.LICENSE_TEXT_MISSING in {f.code for f in result.report.findings}
