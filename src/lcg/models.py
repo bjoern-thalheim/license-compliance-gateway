@@ -151,7 +151,7 @@ class Decision(BaseModel):
     """purl, ``name@version``, name, or a ``*``-suffixed prefix."""
     expression: str = ""
     """Expression the decision was made for; used to detect upstream changes."""
-    chosen: str
+    chosen: NonBlankStr
     rationale: str = ""
     decided_by: str = ""
     decided_at: date | None = None

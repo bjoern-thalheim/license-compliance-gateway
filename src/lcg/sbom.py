@@ -71,8 +71,13 @@ def _license_expression(entry: dict[str, Any]) -> str:
     """CycloneDX allows several shapes; reduce them to one SPDX expression.
 
     ``[{"expression": "MIT OR Apache-2.0"}]`` is taken as-is, while a list of
-    ``{"license": {"id": ...}}`` entries is joined with ``AND`` because every
-    listed license applies.
+    ``{"license": {"id": ...}}`` entries is joined with ``OR``: the license
+    array is a *license choice* in CycloneDX (dual-licensed components are
+    the common case — Maven POMs list alternative licenses exactly this
+    way). Cumulative licensing (AND) is inexpressible as a list and belongs
+    in an SPDX ``expression`` — so a list is never AND. Where a producer
+    wrongly emits cumulative licenses as separate entries, the curation
+    mechanism corrects the data rather than the interpretation.
     """
     licenses = entry.get("licenses")
     if not isinstance(licenses, list):
@@ -92,7 +97,9 @@ def _license_expression(entry: dict[str, Any]) -> str:
         return ""
     if len(ids) == 1:
         return ids[0]
-    return " AND ".join(f"({i})" if " " in i else i for i in ids)
+    # Sorted so a reordered SBOM array — same licenses, other order —
+    # yields the same expression and does not invalidate decisions.
+    return " OR ".join(f"({i})" if " " in i else i for i in sorted(ids))
 
 
 def _homepage(entry: dict[str, Any]) -> str:
