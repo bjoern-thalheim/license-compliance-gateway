@@ -49,16 +49,34 @@ def find_license_text(
         for ext in _text_extensions(texts_dir, stem):
             candidate = texts_dir / f"{stem}{ext}"
             if candidate.is_file():
-                return candidate.read_text(encoding="utf-8"), ext
+                # Publishers ship whatever encoding their tooling produced;
+                # HTML pages are often Windows-1252. latin-1 never fails, so
+                # the build writes its report instead of aborting — a few
+                # misdecoded characters beat missing evidence.
+                raw = candidate.read_bytes()
+                try:
+                    return raw.decode("utf-8"), ext
+                except UnicodeDecodeError:
+                    return raw.decode("latin-1"), ext
     return "", ""
 
 
 def _text_extensions(texts_dir: Path, stem: str) -> list[str]:
-    """Extensions present for ``stem``, ``.txt``/``.md`` first, rest sorted."""
+    """Extensions present for ``stem``, ``.txt``/``.md`` first, rest sorted.
+
+    Compound names count too: ``FSL-1.1-ALv2.template.md`` is a text for
+    ``FSL-1.1-ALv2`` with extension ``.template.md`` — published templates
+    carry such names. A missing or misconfigured directory yields no
+    candidates (and the regular ``license_text_missing`` finding) rather
+    than crashing the build.
+    """
+    if not texts_dir.is_dir():
+        return []
+    prefix = stem + "."
     found = sorted(
-        candidate.suffix
+        candidate.name[len(prefix) - 1 :]  # keep the leading dot
         for candidate in texts_dir.iterdir()
-        if candidate.is_file() and candidate.stem == stem and candidate.suffix
+        if candidate.is_file() and candidate.name.startswith(prefix)
     )
     return [e for e in (".txt", ".md") if e in found] + [
         e for e in found if e not in (".txt", ".md")
