@@ -1457,5 +1457,50 @@ def test_open_items_in_enriched_sbom(tmp_path: Path) -> None:
         for p in enriched["components"][0]["properties"]
         if p["name"].startswith("lcg:")
     }
-    assert props["lcg:open-items"] == "Quelltext-Angebot beschaffen"
-    assert props["lcg:open-items-done"] == "Lizenz kuratiert"
+    assert json.loads(props["lcg:open-items"]) == ["Quelltext-Angebot beschaffen"]
+    assert json.loads(props["lcg:open-items-done"]) == ["Lizenz kuratiert"]
+    assert props["lcg:open-items-match"] == "pkg:maven/jrt-fs/jrt-fs@25.0.5.1"
+    assert props["lcg:open-items-note"] == "Teil der OpenJDK-Laufzeit."
+
+
+def test_open_items_enrichment_does_not_leak_across_versions(tmp_path: Path) -> None:
+    """A rule matching foo@1.0 must not annotate foo@2.0 in the enriched SBOM."""
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "foo",
+                "version": "1.0",
+                "licenses": [{"license": {"id": "MIT"}}],
+            },
+            {
+                "type": "library",
+                "name": "foo",
+                "version": "2.0",
+                "licenses": [{"license": {"id": "MIT"}}],
+            },
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\nversion: '1'\n"
+        "allowed_licenses:\n  - id: MIT\n"
+        "require_license_texts: false\n"
+        "open_items:\n"
+        "  - match: foo@1.0\n"
+        "    open:\n      - nur für 1.0\n",
+        encoding="utf-8",
+    )
+    build_package(PackInputs(sbom=sbom, policy=policy), tmp_path / "compliance")
+    enriched = json.loads((tmp_path / "compliance" / "sbom.enriched.cdx.json").read_text())
+    per_version = {}
+    for entry in enriched["components"]:
+        per_version[entry["version"]] = {
+            p["name"] for p in entry.get("properties", []) if p["name"].startswith("lcg:open-items")
+        }
+    assert per_version["1.0"]
+    assert not per_version["2.0"]

@@ -348,15 +348,23 @@ def _enrich(
                     {"name": "lcg:decision-rationale", "value": item.decision.rationale}
                 )
         for application in report.open_items:
-            keys = {(lib.purl or lib.name) for lib in application.libraries}
-            if key in keys or item.component.key in keys or item.component.name in keys:
+            # Exact tuple comparison: the libraries were copied from precisely
+            # these fields, so a rule matching one version must not annotate
+            # same-named siblings of other versions.
+            libs = {(lib.name, lib.version, lib.purl) for lib in application.libraries}
+            if (item.component.name, item.component.version, item.component.purl) not in libs:
+                continue
+            # JSON-encoded arrays: a task containing a semicolon must stay
+            # distinguishable from two tasks, and the note/match selector
+            # belong to the record.
+            properties.append({"name": "lcg:open-items-match", "value": application.match})
+            properties.append({"name": "lcg:open-items", "value": json.dumps(application.open)})
+            if application.done:
                 properties.append(
-                    {"name": "lcg:open-items", "value": "; ".join(application.open) or "(keine)"}
+                    {"name": "lcg:open-items-done", "value": json.dumps(application.done)}
                 )
-                if application.done:
-                    properties.append(
-                        {"name": "lcg:open-items-done", "value": "; ".join(application.done)}
-                    )
+            if application.note:
+                properties.append({"name": "lcg:open-items-note", "value": application.note})
     return enriched
 
 
