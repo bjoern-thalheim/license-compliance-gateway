@@ -1865,3 +1865,23 @@ def test_exact_case_wins_over_case_differing(tmp_path: Path) -> None:
     )
     text, _ = find_license_text("MIT", item, texts)
     assert text == "exact variant"
+
+
+def test_format_priority_beats_exact_case(tmp_path: Path) -> None:
+    """MIT.html (exact case) and mit.txt (differing case) are two different
+    documents — the .txt preference is not overridden by exact casing."""
+    from lcg.collect import find_license_text
+    from lcg.models import Component, ResolvedComponent
+
+    texts = tmp_path / "license-texts"
+    texts.mkdir()
+    (texts / "MIT.html").write_text("<html>exact but html</html>", encoding="utf-8")
+    (texts / "mit.txt").write_text("lowercase txt", encoding="utf-8")
+    item = ResolvedComponent(
+        component=Component(name="x", version="1.0", license_expression="MIT"),
+        normalized_expression="MIT",
+        effective_licenses=["MIT"],
+    )
+    text, ext = find_license_text("MIT", item, texts)
+    assert text == "lowercase txt"
+    assert ext == ".txt"

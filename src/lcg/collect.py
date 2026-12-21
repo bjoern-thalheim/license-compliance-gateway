@@ -106,7 +106,11 @@ def _text_candidates(texts_dir: Path, stem: str) -> list[tuple[Path, str]]:
     def rank(hit: tuple[Path, str, bool]) -> tuple[int, int, str]:
         candidate, ext, exact = hit
         ext_priority = (".txt", ".md").index(ext.lower()) if ext.lower() in (".txt", ".md") else 2
-        return (0 if exact else 1, ext_priority, candidate.name.lower())
+        # Format priority comes first — it keeps existing directories
+        # authoritative. Exact case only tiebreaks real case variants of
+        # the same document (MIT.txt vs mit.txt); MIT.html vs mit.txt are
+        # two different documents, and .txt stays preferred.
+        return (ext_priority, 0 if exact else 1, candidate.name.lower())
 
     hits.sort(key=rank)
     return [(candidate, ext) for candidate, ext, _ in hits]
