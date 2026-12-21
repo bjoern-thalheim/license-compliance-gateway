@@ -1813,3 +1813,75 @@ def test_blank_chosen_is_rejected() -> None:
         Decision.model_validate(
             {"component": "x", "expression": "MIT OR Apache-2.0", "chosen": "  "}
         )
+
+
+def test_license_text_lookup_is_case_insensitive(tmp_path: Path) -> None:
+    """Files named like the downloaded text (lowercase) must be found for
+    SPDX-id stems (uppercase): lgpl-2.0-or-later.txt serves LGPL-2.0-or-later."""
+    texts = tmp_path / "license-texts"
+    texts.mkdir()
+    (texts / "lgpl-2.0-or-later.txt").write_text("GNU LESSER GPL", encoding="utf-8")
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "type": "library",
+                "name": "some-lib",
+                "version": "1.0",
+                "licenses": [{"license": {"id": "LGPL-2.0-or-later"}}],
+            }
+        ],
+    }
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(document), encoding="utf-8")
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "name: t\nversion: '1'\nallowed_licenses:\n  - id: LGPL-2.0-or-later\n",
+        encoding="utf-8",
+    )
+    result = build_package(
+        PackInputs(sbom=sbom, policy=policy, license_texts=texts), tmp_path / "compliance"
+    )
+    assert result.passed, [f.message for f in result.report.findings]
+    assert (tmp_path / "compliance" / "licenses" / "lgpl-2.0-or-later.txt").is_file() or (
+        tmp_path / "compliance" / "licenses" / "LGPL-2.0-or-later.txt"
+    ).is_file()
+
+
+def test_exact_case_wins_over_case_differing(tmp_path: Path) -> None:
+    """With both MIT.txt and mit.txt present, the exact-case file is authoritative."""
+    from lcg.collect import find_license_text
+    from lcg.models import Component, ResolvedComponent
+
+    texts = tmp_path / "license-texts"
+    texts.mkdir()
+    (texts / "mit.txt").write_text("lowercase variant", encoding="utf-8")
+    (texts / "MIT.txt").write_text("exact variant", encoding="utf-8")
+    item = ResolvedComponent(
+        component=Component(name="x", version="1.0", license_expression="MIT"),
+        normalized_expression="MIT",
+        effective_licenses=["MIT"],
+    )
+    text, _ = find_license_text("MIT", item, texts)
+    assert text == "exact variant"
+
+
+def test_format_priority_beats_exact_case(tmp_path: Path) -> None:
+    """MIT.html (exact case) and mit.txt (differing case) are two different
+    documents — the .txt preference is not overridden by exact casing."""
+    from lcg.collect import find_license_text
+    from lcg.models import Component, ResolvedComponent
+
+    texts = tmp_path / "license-texts"
+    texts.mkdir()
+    (texts / "MIT.html").write_text("<html>exact but html</html>", encoding="utf-8")
+    (texts / "mit.txt").write_text("lowercase txt", encoding="utf-8")
+    item = ResolvedComponent(
+        component=Component(name="x", version="1.0", license_expression="MIT"),
+        normalized_expression="MIT",
+        effective_licenses=["MIT"],
+    )
+    text, ext = find_license_text("MIT", item, texts)
+    assert text == "lowercase txt"
+    assert ext == ".txt"

@@ -11,7 +11,8 @@ Lookup order for a license text (first hit wins):
 Licenses ship in whatever format their publisher uses (plain text,
 Markdown, HTML), so any extension is accepted — ``.txt`` and ``.md`` merely
 sort first within each specificity level, keeping existing directories
-authoritative.
+authoritative. Matching is case-insensitive (``lgpl-2.0-or-later.txt``
+serves ``LGPL-2.0-or-later``); exact case wins on ambiguity.
 
 Attributions come from the SBOM ``copyright`` field or from
 ``<notices_dir>/<component-key>.txt``.
@@ -46,33 +47,37 @@ def find_license_text(
         return "", ""
     key = safe_name(item.component.key)
     for stem in (key, license_id):
-        for ext in _text_extensions(texts_dir, stem):
-            candidate = texts_dir / f"{stem}{ext}"
-            if candidate.is_file():
-                # Publishers ship whatever encoding their tooling produced;
-                # HTML pages are often Windows-1252. latin-1 never fails, so
-                # the build writes its report instead of aborting — a few
-                # misdecoded characters beat missing evidence.
-                raw = candidate.read_bytes()
-                try:
-                    return raw.decode("utf-8"), ext
-                except UnicodeDecodeError:
-                    return raw.decode("latin-1"), ext
+        for candidate, ext in _text_candidates(texts_dir, stem):
+            # Publishers ship whatever encoding their tooling produced;
+            # HTML pages are often Windows-1252. latin-1 never fails, so
+            # the build writes its report instead of aborting — a few
+            # misdecoded characters beat missing evidence.
+            raw = candidate.read_bytes()
+            try:
+                return raw.decode("utf-8"), ext
+            except UnicodeDecodeError:
+                return raw.decode("latin-1"), ext
     return "", ""
 
 
-def _text_extensions(texts_dir: Path, stem: str) -> list[str]:
-    """Extensions present for ``stem``, ``.txt``/``.md`` first, rest sorted.
+def _text_candidates(texts_dir: Path, stem: str) -> list[tuple[Path, str]]:
+    """Text files matching ``stem``, best first, with their extensions.
 
     Compound names count too: ``FSL-1.1-ALv2.template.md`` is a text for
     ``FSL-1.1-ALv2`` with extension ``.template.md`` — published templates
     carry such names. A missing or misconfigured directory yields no
     candidates (and the regular ``license_text_missing`` finding) rather
     than crashing the build.
+
+    Matching is case-insensitive: users name files like the license texts
+    they downloaded (``lgpl-2.0-or-later.txt``), not like SPDX ids. Exact
+    case matches win over case-differing ones, so an ambiguous pair of
+    files has a deterministic winner.
     """
     if not texts_dir.is_dir():
         return []
     prefix = stem + "."
+    lowered = prefix.lower()
 
     # A digit right after the stem's dot is never a document extension —
     # it is version noise: lib@1.0.1.md belongs to lib@1.0.1, not lib@1.0,
@@ -81,21 +86,34 @@ def _text_extensions(texts_dir: Path, stem: str) -> list[str]:
     # ones too (.txt, .md, .html). The guard is universal: license ids are
     # not immune to misnamed neighbours.
     def matches(candidate: Path) -> bool:
-        if not candidate.is_file() or not candidate.name.startswith(prefix):
+        if not candidate.is_file() or not candidate.name.lower().startswith(lowered):
             return False
         rest = candidate.name[len(prefix) :]
         if not rest:
             return True  # bare trailing dot — odd, but the user's file
         return not rest[0].isdigit()
 
-    found = sorted(
-        candidate.name[len(prefix) - 1 :]  # keep the leading dot
+    hits = [
+        (
+            candidate,
+            candidate.name[len(prefix) - 1 :],  # extension, leading dot kept
+            candidate.name.startswith(prefix),  # exact case match
+        )
         for candidate in texts_dir.iterdir()
         if matches(candidate)
-    )
-    return [e for e in (".txt", ".md") if e in found] + [
-        e for e in found if e not in (".txt", ".md")
     ]
+
+    def rank(hit: tuple[Path, str, bool]) -> tuple[int, int, str]:
+        candidate, ext, exact = hit
+        ext_priority = (".txt", ".md").index(ext.lower()) if ext.lower() in (".txt", ".md") else 2
+        # Format priority comes first — it keeps existing directories
+        # authoritative. Exact case only tiebreaks real case variants of
+        # the same document (MIT.txt vs mit.txt); MIT.html vs mit.txt are
+        # two different documents, and .txt stays preferred.
+        return (ext_priority, 0 if exact else 1, candidate.name.lower())
+
+    hits.sort(key=rank)
+    return [(candidate, ext) for candidate, ext, _ in hits]
 
 
 def find_attribution(item: ResolvedComponent, notices_dir: Path | None) -> str:

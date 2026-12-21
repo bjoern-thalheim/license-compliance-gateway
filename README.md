@@ -236,9 +236,13 @@ Lizenztexte liegen im Verzeichnis `--license-texts` entweder
 komponentenspezifisch (`<komponenten-key>.<endung>`) oder geteilt pro
 Lizenz (`<SPDX-ID>.<endung>`). Das Format ist frei — `.txt`, `.md`, `.html`
 oder was auch immer der Lizenzgeber veröffentlicht (z. B. das FSL-1.1-Template
-als Markdown). Suchreihenfolge: komponentenspezifisch vor geteilt, innerhalb
-derselben Stufe `.txt` und `.md` zuerst, danach alphabetisch. Die Datei landet
-mit ihrer ursprünglichen Endung in `licenses/` im Paket.
+als Markdown). Die Dateinamen werden case-insensitive verglichen —
+`lgpl-2.0-or-later.txt` wird für `LGPL-2.0-or-later` gefunden; bei
+mehreren Treffern, die sich nur in der Groß-/Kleinschreibung unterscheiden,
+gewinnt die exakte Schreibweise. Suchreihenfolge: komponentenspezifisch vor
+geteilt, innerhalb derselben Stufe `.txt` und `.md` zuerst, danach
+alphabetisch. Die Datei landet mit ihrer ursprünglichen Endung in
+`licenses/` im Paket.
 
 ## Offene Klärungspunkte (open_items)
 
